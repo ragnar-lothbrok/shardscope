@@ -147,6 +147,12 @@ test("bad settings give clear errors", () => {
   assert.throws(() => analyze(heavy, { key: ["tenant"], shards: 2, range: { mode: "history", fraction: 0.5 } }), /needs a time column/);
 });
 
+test("a bucket taken from a key column is pointed out", () => {
+  const note = (column: string) => analyze(heavy, { key: ["tenant"], shards: 4, compound: { kind: "bucket", column, buckets: 4 } }).notes.join(" ");
+  assert.match(note("tenant"), /already in the key/);
+  assert.doesNotMatch(note("seq"), /already in the key/);
+});
+
 test("one shard, one key and one row work", () => {
   for (const r of analyze(table("k", ["a"]), { key: ["k"], shards: 1, reshardTo: 2 }).results) {
     assert.equal(r.load.maxToAverage, 1);

@@ -40,7 +40,7 @@ export function hideTip(): void {
   byId("tip").hidden = true;
 }
 
-export const percent = (x: number) => `${(x * 100).toFixed(x > 0 && x < 0.1 ? 1 : 0)}%`;
+export const percent = (x: number) => (x > 0 && x < 0.001 ? "under 0.1%" : `${(x * 100).toFixed(x > 0 && x < 0.1 ? 1 : 0)}%`);
 export const ratio = (x: number) => `${x.toFixed(2)}x`;
 export const whole = (x: number) => x.toLocaleString("en-US", { maximumFractionDigits: 0 });
 export const compact = (x: number) => (x < 10_000 ? whole(x) : x.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 1 }));

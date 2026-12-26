@@ -1,4 +1,4 @@
-import { WORKLOADS, parseQueries, reachText, type ColumnProfile, type CompoundSuffix, type Config, type RangeSplits, type Report, type StrategyName, type TimeUnit, type WorkloadName } from "../engine/index.ts";
+import { WORKLOADS, parseQueries, parseTime, reachText, type ColumnProfile, type CompoundSuffix, type Config, type RangeSplits, type Report, type StrategyName, type TimeUnit, type WorkloadName } from "../engine/index.ts";
 import { heatmap, ramp, isDark, shardBars, windowLabel } from "./charts.ts";
 import { byId, compact, h, percent, ratio, whole } from "./dom.ts";
 import type { Request, Response } from "./worker.ts";
@@ -128,7 +128,7 @@ function tableReady(message: Extract<Response, { type: "table" }>): void {
   profile = message.profile;
   const names = profile.map((c) => c.name);
   const generated = source === "generated";
-  const time = (generated ? "created_at" : profile.find((c) => c.kind === "time")?.name) ?? "";
+  const time = (generated ? "created_at" : profile.find((c) => c.kind === "time" || (c.kind === "number" && /(time|date|_at|ts|when)$/i.test(c.name) && parseTime(c.topValue) !== null))?.name) ?? "";
   // Keep the user's choices when the new data has the same columns.
   const same = key.length > 0 && key.every((k) => names.includes(k)) && names.includes(select("time").value || names[0]!);
   if (!same) {
@@ -162,6 +162,7 @@ function table(head: string[], rows: (string | Node)[][], label: string): HTMLEl
 }
 
 const cell = (main: string, small: string, flag = "") => h("span", {}, main, h("small", {}, small), flag ? h("span", { class: "flag" }, flag) : null);
+const plural = (n: number) => (n === 1 ? "once" : `${n} times`);
 const swatch = (colour: string, text: string) => h("span", {}, h("i", { style: `background:${colour}` }), text);
 
 function draw(): void {
@@ -182,7 +183,7 @@ function draw(): void {
       results.map((r) => [r.label,
         cell(ratio(r.load.maxToAverage), config.weight ? `rows: ${ratio(r.rows.maxToAverage)}` : `${whole(r.rows.perShard[r.rows.largestShard]!)} rows`),
         cell(percent(r.hotKey.topShare), r.biggestKeys[0]!.key, r.hotKey.level === "too-big" ? "Too big for one shard" : ""),
-        r.time ? cell(ratio(r.time.averageHotRatio), `moves ${r.time.changes} times`) : "No time column",
+        r.time ? cell(ratio(r.time.averageHotRatio), `changes ${plural(r.time.changes)}`) : "No time column",
         ...(config.reshardTo && config.reshardTo !== config.shards ? [r.reshard ? cell(percent(r.reshard.rowsMovedShare), `largest after: ${ratio(r.reshard.maxToAverageAfter)}`) : "None"] : []),
       ]), "Strategies side by side"));
 
@@ -229,7 +230,7 @@ function draw(): void {
       }, r.label))),
       h("div", { class: "card" }, h("div", { class: "legend" }, h("span", {}, "No load", h("i", { class: "ramp", style: `--ramp:linear-gradient(90deg,${ramp().join(",")})` }), `${top}x the average shard`)),
         node,
-        h("p", { class: "hint" }, `${heat.label}: the busiest shard has ${ratio(heat.time.averageHotRatio)} the average within a window, and changes ${heat.time.changes} times over ${heat.time.starts.length} windows. Times are UTC.`),
+        h("p", { class: "hint" }, `${heat.label}: the busiest shard has ${ratio(heat.time.averageHotRatio)} the average within a window, and changes ${plural(heat.time.changes)} over ${heat.time.starts.length} windows. Times are UTC.`),
         h("details", { class: "data", id: "heat-data" }, h("summary", {}, "Show as a table"),
           table(["Window starts", "Busiest shard", "Compared with average", "Load"], heat.time.starts.map((t, i) => [windowLabel(t, span), String(heat.time!.hotShard[i]), ratio(heat.time!.hotRatio[i]!), compact(heat.time!.load[i]!.reduce((a, b) => a + b, 0))]), "Busiest shard in each window")))));
   }

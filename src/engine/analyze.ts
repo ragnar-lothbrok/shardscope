@@ -181,6 +181,11 @@ export function analyze(table: Table, input: Config): Report {
   if (times?.missing === table.rows) throw new Error(`No dates could be read from "${config.time}". Use ISO dates such as 2026-01-31T10:00:00Z, or Unix time.`);
   if (times?.missing) notes.push(`${times.missing.toLocaleString("en-US")} rows have no readable ${config.time} and are left out of the time view.`);
 
+  const bucketColumn = config.compound.kind === "bucket" ? config.compound.column : undefined;
+  if (bucketColumn && config.key.includes(bucketColumn) && (config.strategies ?? STRATEGIES).includes("compound")) {
+    notes.push(`The compound key takes its bucket from ${bucketColumn}, which is already in the key, so the bucket does not split any key further. Pick another column for it.`);
+  }
+
   const results = (config.strategies ?? STRATEGIES).map((strategy) => {
     let placement: Placement;
     if (strategy === "compound") placement = placeCompound(table, keyColumns, config.compound, config.shards, config.hash);
@@ -557,7 +562,7 @@ function describe(r: StrategyResult): void {
   if (r.time && r.time.load.length > 1 && r.shards > 1) {
     const hot = r.time.averageHotRatio;
     if (hot > 2 && hot > ratio * 1.5) {
-      watch.push(`Load is concentrated in time: within a time window the busiest shard has ${times2(hot)} the average, and the busiest shard changes ${r.time.changes} times. The totals hide this.`);
+      watch.push(`Load is concentrated in time: within a time window the busiest shard has ${times2(hot)} the average, and the busiest shard changes ${r.time.changes === 1 ? "once" : `${r.time.changes} times`}. The totals hide this.`);
     } else if (hot <= 1.5) {
       good.push(`Load also stays spread within each time window (busiest shard ${times2(hot)} the average).`);
     }
