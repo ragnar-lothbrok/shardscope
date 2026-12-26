@@ -42,7 +42,7 @@ That sample gives (load is the sum of `bytes`):
 | Range | 2.32x | 28.9% (too big) | 9.2% |
 | Compound key | 1.54x | 2.2% | 78.5% |
 
-`node dist/cli.js --help` lists every option.
+`node dist/cli.js --help` lists every option. If something goes wrong, the command prints a message to standard error and exits with code 1.
 
 The engine has no UI code and no dependencies, so you can also import it:
 
@@ -66,7 +66,7 @@ console.log(toMarkdown(report));
 
 **Too-big keys.** If one key has a share *s* of the load, the largest shard can never go below *s*, so shards beyond about `1 / s` do not help. The warning appears when *s* is more than an average shard's share.
 
-**Load over time.** The time span is cut into 24 equal windows. For each window the busiest shard is compared with the average shard in that window, and the average of those ratios is weighted by load.
+**Load over time.** The time span is cut into equal windows, 24 by default. On the command line, `--windows` changes the number. For each window the busiest shard is compared with the average shard in that window, and the average of those ratios is weighted by load.
 
 **Query fit.** A query reaches one shard when it gives exact values for the whole key. A partial key is worked out from your data where possible: for ranges, the shards a key prefix crosses; for compound keys, the shards its buckets hash to.
 
