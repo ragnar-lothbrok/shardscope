@@ -147,6 +147,14 @@ test("bad settings give clear errors", () => {
   assert.throws(() => analyze(heavy, { key: ["tenant"], shards: 2, range: { mode: "history", fraction: 0.5 } }), /needs a time column/);
 });
 
+test("uneven windows caused by too few rows are put down to chance", () => {
+  const t = table("id,when", Array.from({ length: 3000 }, (_, i) => `c${i},${1767225600 + i * 60}`));
+  const r = run(t, { key: ["id"], shards: 200, time: "when" }, "modulo");
+  assert.match(r.watch.join(" "), /too few rows in each time window/);
+  assert.match(r.watch.join(" "), /chance alone gives about/);
+  assert.doesNotMatch(r.watch.join(" "), /concentrated in time/);
+});
+
 test("a bucket taken from a key column is pointed out", () => {
   const note = (column: string) => analyze(heavy, { key: ["tenant"], shards: 4, compound: { kind: "bucket", column, buckets: 4 } }).notes.join(" ");
   assert.match(note("tenant"), /already in the key/);

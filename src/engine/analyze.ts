@@ -73,6 +73,8 @@ export interface TimeView {
   hotRatio: number[];
   /** Average of hotRatio, weighted by the load in each window. */
   averageHotRatio: number;
+  /** The averageHotRatio you would expect if each row landed on a random shard. */
+  chanceRatio: number;
   /** How many times the hottest shard changes from one window to the next. */
   changes: number;
   rowsWithoutTime: number;
@@ -463,8 +465,7 @@ function measure(
   };
   let squares = 0;
   for (const w of unitLoad) squares += (w / totalLoad) ** 2;
-  // Spread of a sum of randomly placed keys, then the usual estimate for the largest of N.
-  const chanceRatio = shards > 1 ? 1 + Math.sqrt(2 * Math.log(shards) * (shards - 1) * squares) : 1;
+  const chanceRatio = largestByChance(shards, squares);
 
   const time = times ? timeView(table, placement, load, times, windows) : null;
   let reshard: Reshard | null = null;
@@ -498,6 +499,14 @@ function measure(
   return result;
 }
 
+/**
+ * Rough largest-to-average ratio when items are placed at random. `squares` is the sum of each
+ * item's squared share. Takes the spread of the shard totals, then sqrt(2 ln N) of them for the largest of N.
+ */
+function largestByChance(shards: number, squares: number): number {
+  return shards > 1 ? 1 + Math.sqrt(2 * Math.log(shards) * (shards - 1) * squares) : 1;
+}
+
 function topIndexes(values: Float64Array, n: number): number[] {
   const top: number[] = [];
   for (let i = 0; i < values.length; i++) {
@@ -514,11 +523,13 @@ function timeView(table: Table, { units, shardOf, shards }: Placement, load: Flo
   const windows = times.max > times.min ? wanted : 1;
   const width = (times.max - times.min) / windows || 1;
   const grid = Array.from({ length: windows }, () => new Float64Array(shards));
+  const squares = new Float64Array(windows);
   for (let r = 0; r < table.rows; r++) {
     const t = times.ms[r]!;
     if (Number.isNaN(t)) continue;
     const w = Math.min(windows - 1, Math.floor((t - times.min) / width));
     grid[w]![shardOf[units.ofRow[r]!]!]! += load[r]!;
+    squares[w]! += load[r]! ** 2;
   }
   const spreads = grid.map(spreadOf);
   const totals = grid.map((g) => g.reduce((a, b) => a + b, 0));
@@ -536,6 +547,7 @@ function timeView(table: Table, { units, shardOf, shards }: Placement, load: Flo
     hotShard: spreads.map((s) => s.largestShard),
     hotRatio: spreads.map((s) => s.maxToAverage),
     averageHotRatio: total ? spreads.reduce((a, s, i) => a + s.maxToAverage * totals[i]!, 0) / total : 1,
+    chanceRatio: total ? totals.reduce((a, t, i) => a + (t ? largestByChance(shards, squares[i]! / t ** 2) * t : 0), 0) / total : 1,
     changes,
     rowsWithoutTime: times.missing,
   };
@@ -549,7 +561,7 @@ function describe(r: StrategyResult): void {
   const ratio = r.load.maxToAverage;
   if (r.shards > 1) {
     if (ratio <= 1.25) good.push(`Load is close to even: the largest shard has ${times2(ratio)} the average.`);
-    else watch.push(`Load is uneven: shard ${r.load.largestShard} has ${times2(ratio)} the average, or ${percent(r.load.largestShare)} of all load.`);
+    else watch.push(`Load is uneven: shard ${r.load.largestShard} has ${times2(ratio)} the average, or ${percent(r.load.largestShare)} of all load.${ratio <= r.chanceRatio * 1.1 ? ` With keys of these sizes, chance alone gives about ${times2(r.chanceRatio)}.` : ""}`);
   }
   if (r.hotKey.level === "too-big") {
     watch.push(`One key alone (${r.biggestKeys[0]!.key}) has ${percent(r.hotKey.topShare)} of the load, more than an average shard. Adding shards cannot get the largest shard below that. ${r.hotKey.usefulShards === 1 ? "No shard count fixes this" : `Going past ${r.hotKey.usefulShards} shards does not help`} unless the key itself is split.`);
@@ -561,7 +573,9 @@ function describe(r: StrategyResult): void {
 
   if (r.time && r.time.load.length > 1 && r.shards > 1) {
     const hot = r.time.averageHotRatio;
-    if (hot > 2 && hot > ratio * 1.5) {
+    if (hot > 1.5 && r.time.chanceRatio > 1.5 && hot <= r.time.chanceRatio * 1.3) {
+      watch.push(`There are too few rows in each time window to judge hot spots over time: the busiest shard has ${times2(hot)} the average, and chance alone gives about ${times2(r.time.chanceRatio)}.`);
+    } else if (hot > 2 && hot > ratio * 1.5) {
       watch.push(`Load is concentrated in time: within a time window the busiest shard has ${times2(hot)} the average, and the busiest shard changes ${r.time.changes === 1 ? "once" : `${r.time.changes} times`}. The totals hide this.`);
     } else if (hot <= 1.5) {
       good.push(`Load also stays spread within each time window (busiest shard ${times2(hot)} the average).`);

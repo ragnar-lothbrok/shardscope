@@ -76,7 +76,7 @@ console.log(toMarkdown(report));
 
 - **A sample may not represent the full table.** A tenant or busy period missing from the sample is missing from the results. Sample at random where you can: the first rows of an export are often one period or one tenant.
 - **This is a model, not your database.** Databases use their own hash functions, chunk sizes and balancers. Expect the overall pattern to carry over, not the exact shard numbers.
-- With few rows or few distinct keys, some unevenness is chance.
+- With few rows or few distinct keys, some unevenness is chance. The tool says so when the result is close to a rough estimate of what chance gives (`1 + sqrt(2 ln N * (N - 1) * sum of squared key shares)`).
 - Load is whatever you count: rows, or one numeric column. Replicas, caches, indexes and read traffic are not modelled unless your column includes them.
 - Files over 500,000 rows are read to the end, but only a random sample of 500,000 is kept in memory. The CLI can change this with `--max-rows`.
 - JSON files must have one object per line. Dates must be ISO 8601 or Unix time, and dates with no zone are read as UTC.
