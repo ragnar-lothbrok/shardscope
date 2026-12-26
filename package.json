@@ -1,0 +1,43 @@
+{
+  "name": "shardscope",
+  "version": "0.1.0",
+  "description": "Test shard key choices against your own data: balance, hot keys, resharding cost and query fit.",
+  "license": "MIT",
+  "author": "Raghunandan Gupta",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ragnar-lothbrok/shardscope.git"
+  },
+  "homepage": "https://ragnar-lothbrok.github.io/shardscope/",
+  "keywords": [
+    "sharding",
+    "shard-key",
+    "partitioning",
+    "consistent-hashing",
+    "database"
+  ],
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "bin": {
+    "shardscope": "dist/cli.js"
+  },
+  "exports": "./dist/engine.js",
+  "files": [
+    "dist/cli.js",
+    "dist/engine.js"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "prepare": "node scripts/build.mjs",
+    "typecheck": "tsc",
+    "test": "node --test \"test/*.test.ts\"",
+    "dev": "node scripts/build.mjs --serve"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2"
+  }
+}

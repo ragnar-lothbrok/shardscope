@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>shardscope: test a shard key against your own data</title>
+<meta name="description" content="Load a CSV or JSONL sample and compare hash, consistent hashing, range and compound shard keys. Runs in your browser; nothing is uploaded.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cg fill='%23257de0'%3E%3Crect x='1' y='8' width='3' height='7' rx='1'/%3E%3Crect x='6.5' y='1' width='3' height='14' rx='1' fill='%23f47230'/%3E%3Crect x='12' y='7' width='3' height='8' rx='1'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1>shardscope</h1>
+    <p>Test a shard key against your own data before you commit to it. Files are read in this browser tab and never uploaded.</p>
+  </div>
+  <nav>
+    <button type="button" id="theme" class="quiet">Dark mode</button>
+    <a href="https://github.com/ragnar-lothbrok/shardscope">Source on GitHub</a>
+  </nav>
+</header>
+<main>
+  <form id="controls" autocomplete="off">
+    <fieldset>
+      <legend>Data</legend>
+      <label class="file" id="drop">Open a CSV or JSONL file, or drop one here
+        <input type="file" id="file" accept=".csv,.tsv,.txt,.jsonl,.ndjson,.json">
+      </label>
+      <p class="or">or make up a workload</p>
+      <label>Workload <select id="workload"></select></label>
+      <p class="hint" id="workload-about"></p>
+      <div class="pair">
+        <label>Rows <input type="number" id="rows" min="1" max="500000" value="50000"></label>
+        <label>Seed <input type="number" id="seed" min="0" max="4294967295" value="1"></label>
+      </div>
+      <button type="button" id="generate">Generate</button>
+    </fieldset>
+    <fieldset>
+      <legend>Shard key</legend>
+      <div id="key" class="chips" role="group" aria-label="Key columns, in order"></div>
+      <label>Add a key column <select id="key-add"></select></label>
+    </fieldset>
+    <fieldset>
+      <legend>Shards</legend>
+      <div class="pair">
+        <label>Now <input type="number" id="shards" min="1" max="1024" value="8"></label>
+        <label>Change to <input type="number" id="reshard" min="1" max="1024" value="10"></label>
+      </div>
+      <label>Load column <select id="weight"></select></label>
+      <label>Time column <select id="time"></select></label>
+    </fieldset>
+    <fieldset>
+      <legend>Common queries</legend>
+      <label for="queries">One per line: a name, then the columns it filters on</label>
+      <textarea id="queries" rows="4" spellcheck="false" aria-describedby="queries-hint"></textarea>
+      <p class="hint" id="queries-hint">Write <b>created_at (range)</b> for a range filter. Other columns are taken as exact values.</p>
+    </fieldset>
+    <details>
+      <summary>Strategy settings</summary>
+      <div class="inside">
+        <label>Hash function <select id="hash"><option value="murmur3">MurmurHash3, 32 bit</option><option value="fnv1a">FNV-1a, 32 bit</option></select></label>
+        <label>Virtual nodes per shard <input type="number" id="vnodes" min="1" max="1024" value="128"></label>
+        <label>Range split points <select id="split-mode">
+          <option value="even">Divide this sample evenly</option>
+          <option value="history">Learn from the oldest rows</option>
+          <option value="custom">My own points</option>
+        </select></label>
+        <label id="fraction-row">Oldest rows to learn from, % <input type="number" id="fraction" min="1" max="99" value="50"></label>
+        <label id="points-row">Split points, one per line <textarea id="points" rows="3" spellcheck="false"></textarea></label>
+        <label>Compound key adds <select id="suffix">
+          <option value="bucket">A hash bucket</option>
+          <option value="hour">The hour</option>
+          <option value="day">The day</option>
+          <option value="month">The month</option>
+        </select></label>
+        <label id="bucket-column-row">Bucket comes from <select id="bucket-column"></select></label>
+        <label id="buckets-row">Buckets <input type="number" id="buckets" min="1" max="1024" value="8"></label>
+      </div>
+    </details>
+  </form>
+  <div id="output">
+    <p id="status" role="status">Starting…</p>
+    <p id="error" role="alert" hidden></p>
+    <div id="results"></div>
+  </div>
+</main>
+<div id="tip" hidden></div>
+<noscript>This page needs JavaScript to read your file and draw the charts.</noscript>
+</body>
+</html>
