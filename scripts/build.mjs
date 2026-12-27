@@ -5,6 +5,8 @@ const serve = process.argv.includes("--serve");
 await rm("dist", { recursive: true, force: true });
 await mkdir("dist/site", { recursive: true });
 await cp("site", "dist/site", { recursive: true });
+// The docs are plain files; they are served next to the app at /docs/.
+await cp("docs", "dist/site/docs", { recursive: true });
 
 const common = { bundle: true, format: "esm", target: "es2022", logLevel: "warning" };
 const web = {

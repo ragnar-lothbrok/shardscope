@@ -1,0 +1,35 @@
+:root {
+  color-scheme: light dark;
+  --page: #ffffff; --band: #f5f6f7; --line: #dfe2e6; --text: #191919; --muted: #5c6168; --link: #1b64be; --accent: #257de0;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --page: #151617; --band: #1d1f21; --line: #34373b; --text: #efefef; --muted: #a6abb1; --link: #84b9f3; --accent: #338ced; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--text); font: 16px/1.6 system-ui, sans-serif; }
+a { color: var(--link); }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px; padding: 14px 24px; background: var(--band); border-bottom: 1px solid var(--line); }
+header nav { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 15px; }
+header nav:last-child { margin-left: auto; }
+.brand { font-weight: 700; color: var(--text); text-decoration: none; }
+[aria-current="page"] { color: var(--text); font-weight: 600; text-decoration: none; }
+main { max-width: 860px; margin: 0 auto; padding: 32px 24px 48px; }
+h1 { font-size: 32px; line-height: 1.2; letter-spacing: -0.02em; margin: 0 0 8px; }
+h2 { font-size: 21px; line-height: 1.3; margin: 40px 0 8px; }
+h3 { font-size: 17px; margin: 28px 0 8px; }
+p, ul, ol { margin: 0 0 14px; }
+li { margin-bottom: 4px; }
+.lead { font-size: 19px; color: var(--muted); }
+.button { display: inline-block; margin-right: 10px; padding: 7px 16px; border-radius: 6px; background: var(--accent); color: #ffffff; font-weight: 600; text-decoration: none; }
+code, pre { font: 13.5px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; }
+code { background: var(--band); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; overflow-wrap: anywhere; }
+pre { background: var(--band); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; overflow-x: auto; margin: 0 0 14px; }
+.scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; margin: 0 0 14px; }
+table { border-collapse: collapse; width: 100%; font-size: 15px; }
+th, td { text-align: left; vertical-align: top; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+tr:last-child td { border-bottom: 0; }
+th { font-size: 13px; color: var(--muted); font-weight: 600; background: var(--band); }
+td:first-child { min-width: 9em; }
+footer { border-top: 1px solid var(--line); padding: 18px 24px; color: var(--muted); font-size: 14px; text-align: center; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 600px) { main { padding: 24px 16px 40px; } h1 { font-size: 27px; } header nav:last-child { margin-left: 0; } }

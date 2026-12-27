@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overview · shardscope docs</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="index.html">shardscope docs</a>
+  <nav aria-label="Docs pages"><a href="index.html" aria-current="page">Overview</a><a href="cli.html">Command line</a><a href="api.html">Engine and report format</a></nav>
+  <nav aria-label="Elsewhere"><a href="../">Open the tool</a><a href="https://github.com/ragnar-lothbrok/shardscope">Source</a></nav>
+</header>
+<main>
+<h1>shardscope</h1>
+<p class="lead">Test a shard key against your own data before you commit to it.</p>
+<p>A shard key decides which machine each row of a table lives on, and it is hard to change later. shardscope takes a sample of your table, places every row on a shard under four strategies, and shows what each one would do to balance, hot keys, resharding and your common queries.</p>
+<p><a class="button" href="../">Open the tool</a> It runs in your browser. Your file is read on your own machine and is never uploaded.</p>
+
+<h2>Who it is for</h2>
+<ul>
+<li>Engineers choosing a shard or partition key for a new table or service.</li>
+<li>Teams about to add shards who want to know how much data will move.</li>
+<li>Anyone reviewing a design that says "we will shard by tenant" and wanting numbers next to that sentence.</li>
+</ul>
+
+<h2>What you get</h2>
+<div class="scroll"><table><thead><tr><th scope="col">Question</th><th scope="col">What shardscope shows</th></tr></thead><tbody><tr><td>Is it balanced?</td><td>Rows and load per shard, and the largest shard compared with the average.</td></tr><tr><td>Is one key too big?</td><td>The ten biggest keys, and a warning when one key alone is larger than an average shard, so adding shards cannot fix it.</td></tr><tr><td>Does the hot spot move?</td><td>A grid of shards against time. A key can look even in total while one shard takes all of today's writes.</td></tr><tr><td>What does adding shards cost?</td><td>The share of rows that move when you go from N to M shards, next to what theory predicts.</td></tr><tr><td>Do my queries fit?</td><td>For each query you list, whether it reaches one shard, several, or all of them.</td></tr><tr><td>Is it just chance?</td><td>A rough estimate of how uneven random placement would be, so small samples are not over-read.</td></tr></tbody></table></div>
+<p>The results are written as plain trade-offs, for and against each strategy. The tool does not pick a winner, because that depends on which of these matters most to you.</p>
+
+<h2>The four strategies</h2>
+<div class="scroll"><table><thead><tr><th scope="col">Strategy</th><th scope="col">How rows are placed</th><th scope="col">Typical trade-off</th></tr></thead><tbody><tr><td>Hash modulo N</td><td><code>hash(key) mod N</code></td><td>Even spread and simple. Changing N moves most of the data.</td></tr><tr><td>Consistent hashing</td><td>Each shard owns several points on a ring of hash values. A key goes to the next point at or after its hash.</td><td>Changing N moves only about the share the new shards take. Slightly less even.</td></tr><tr><td>Range</td><td>Keys are sorted and cut at split points.</td><td>Range queries stay on few shards. Steadily increasing keys send all new rows to one shard.</td></tr><tr><td>Compound key</td><td>The key plus a second part (a hash bucket, or the hour, day or month), hashed together.</td><td>Splits a key that is too big. Reading the whole key then means asking several shards.</td></tr></tbody></table></div>
+
+<h2>How the parts fit</h2>
+<pre class="diagram">
+  CSV or JSONL file            made-up workload
+  (streamed, sampled)          (seeded generator)
+          \                        /
+           +------> table <-------+        columns, dictionary encoded
+                      |
+                   analyze                  key, shard count, strategies,
+                      |                     load column, time column, queries
+                    report
+                 /     |      \
+          web page  Markdown   JSON
+</pre>
+<ul>
+<li><strong>Engine</strong>: a TypeScript module with no dependencies and no browser code. It reads data, places rows and builds the report. See <a href="api.html">Engine and report format</a>.</li>
+<li><strong>Web page</strong>: a static page. A background worker runs the engine so the page stays responsive, and the file never leaves the browser tab.</li>
+<li><strong>Command line</strong>: the same engine for files on disk or piped input. See <a href="cli.html">Command line</a>.</li>
+</ul>
+
+<h2>Using the page</h2>
+<ol>
+<li>Open a CSV or JSONL file, or pick a made-up workload and press Generate.</li>
+<li>Choose the key columns. Order matters for range and for query fit.</li>
+<li>Set the shard count now and the count you might change to.</li>
+<li>Optionally pick a load column (a number to add up, such as bytes) and a time column.</li>
+<li>List your common queries, one per line: a name, a colon, then the columns the query filters on. Write <code>created_at (range)</code> for a range filter.</li>
+<li>Read the side-by-side table, then the notes under each chart. Download the report as Markdown or JSON.</li>
+</ol>
+
+<h2>Methods in brief</h2>
+<ul>
+<li><strong>Moved rows, modulo.</strong> Going from N to M moves <code>1 - min(N, M) / lcm(N, M)</code> of evenly sized keys: about 89% for 8 to 9, and 50% for 8 to 16.</li>
+<li><strong>Moved rows, consistent hashing.</strong> About <code>|M - N| / max(N, M)</code>.</li>
+<li><strong>Range resharding.</strong> Growing splits the largest range in two and moves its upper half to a new shard. Shrinking merges the smallest neighbouring ranges.</li>
+<li><strong>Too-big keys.</strong> If one key has share <em>s</em> of the load, the largest shard cannot go below <em>s</em>, so shards beyond about <code>1 / s</code> do not help.</li>
+<li><strong>Load over time.</strong> The time span is cut into equal windows (24 unless you change it). In each window the busiest shard is compared with the average shard.</li>
+<li><strong>Hash functions.</strong> MurmurHash3 x86_32 and FNV-1a 32 over the UTF-8 text of the key, checked against published test values.</li>
+</ul>
+<p>Sources for each method are listed in the <a href="https://github.com/ragnar-lothbrok/shardscope#sources">README</a>.</p>
+
+<h2>Limits to keep in mind</h2>
+<ul>
+<li><strong>A sample may not represent the full table.</strong> A large tenant or busy period that is missing from the sample is missing from the results. Sample at random where you can.</li>
+<li><strong>This is a model, not your database.</strong> Databases use their own hash functions, chunk sizes and balancers. Expect the overall pattern to carry over, not the exact shard numbers.</li>
+<li>Load is whatever you count: rows, or one numeric column. Replicas, caches, indexes and read traffic are not modelled.</li>
+<li>Files over 500,000 rows are read to the end, and a random sample of 500,000 is kept.</li>
+<li>JSON input must have one object per line. Dates must be ISO 8601 or Unix time; a date with no zone is read as UTC.</li>
+<li>Up to 1,024 shards.</li>
+</ul>
+
+</main>
+<footer>shardscope is open source under the MIT licence. These pages use no scripts, outside fonts or trackers.</footer>
+</body>
+</html>

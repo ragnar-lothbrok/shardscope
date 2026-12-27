@@ -7,11 +7,13 @@ import {
   type CompoundSuffix, type Config, type HashName, type RangeSplits, type StrategyName, type TimeUnit, type WorkloadName,
 } from "../engine/index.ts";
 
-const HELP = `shardscope ${VERSION}
+export const HELP = `shardscope ${VERSION}
 
   shardscope columns <file>
   shardscope analyze <file> --key tenant_id --shards 8 [options]
   shardscope generate --workload big-tenants --rows 10000 --seed 1 > sample.csv
+
+  shardscope --help | --version
 
 <file> is a CSV or JSONL file, or - to read standard input.
 
@@ -41,7 +43,7 @@ Generate options
   --rows N, --seed N, --format csv|jsonl, --out FILE
 `;
 
-const OPTIONS = {
+export const OPTIONS = {
   key: { type: "string" }, shards: { type: "string" }, reshard: { type: "string" }, weight: { type: "string" }, time: { type: "string" },
   windows: { type: "string" }, strategies: { type: "string" }, hash: { type: "string" }, vnodes: { type: "string" }, splits: { type: "string" },
   "splits-from-oldest": { type: "string" }, bucket: { type: "string" }, "time-bucket": { type: "string" }, query: { type: "string", multiple: true },
