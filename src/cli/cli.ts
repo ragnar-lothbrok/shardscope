@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 import { createReadStream, realpathSync } from "node:fs";
+import { gunzipIfNeeded } from "../shared/gunzip.ts";
 import { writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import {
-  GENERATED_COLUMNS, STRATEGIES, VERSION, WORKLOADS, analyze, generateRows, parseQueries, profileColumns, readBytes, toJson, toMarkdown,
+  GENERATED_COLUMNS, PRESETS, STRATEGIES, VERSION, WORKLOADS, analyze, generateRows, parseQueries, profileColumns, readBytes, toJson, toMarkdown,
   type CompoundSuffix, type Config, type HashName, type RangeSplits, type StrategyName, type TimeUnit, type WorkloadName,
 } from "../engine/index.ts";
 
@@ -15,16 +16,22 @@ export const HELP = `shardscope ${VERSION}
 
   shardscope --help | --version
 
-<file> is a CSV or JSONL file, or - to read standard input.
+<file> is a CSV or JSONL file, or - to read standard input. A gzip file
+(such as sample.csv.gz) is unpacked as it is read.
 
 Analyze options
   --key a,b                 key columns, in order (required)
   --shards N                shard count (default 8)
   --reshard M               also work out a move from N to M shards
+  --compare-key a,b         another key to run the same way, for a side by side
+                            table; repeat for more (up to 4)
+  --sweep FROM:TO           largest shard and rows moved at each shard count
+                            from FROM to TO
   --weight COLUMN           number to add up as load (default: count rows)
   --time COLUMN             show load over time (ISO dates or Unix time)
   --windows N               number of time windows (default 24)
   --strategies LIST         any of ${STRATEGIES.join(",")}
+                            (default: all of those), and ${PRESETS.join(",")}
   --hash NAME               murmur3 or fnv1a (default murmur3)
   --vnodes N                virtual nodes per shard (default 128)
   --splits a,b,c            range split points on the first key column
@@ -44,7 +51,7 @@ Generate options
 `;
 
 export const OPTIONS = {
-  key: { type: "string" }, shards: { type: "string" }, reshard: { type: "string" }, weight: { type: "string" }, time: { type: "string" },
+  key: { type: "string" }, "compare-key": { type: "string", multiple: true }, sweep: { type: "string" }, shards: { type: "string" }, reshard: { type: "string" }, weight: { type: "string" }, time: { type: "string" },
   windows: { type: "string" }, strategies: { type: "string" }, hash: { type: "string" }, vnodes: { type: "string" }, splits: { type: "string" },
   "splits-from-oldest": { type: "string" }, bucket: { type: "string" }, "time-bucket": { type: "string" }, query: { type: "string", multiple: true },
   format: { type: "string" }, out: { type: "string" }, "max-rows": { type: "string" }, seed: { type: "string" }, workload: { type: "string" }, rows: { type: "string" },
@@ -61,7 +68,7 @@ const list = (text: string) => text.split(",").map((s) => s.trim()).filter(Boole
 
 function pair(text: string, name: string): [string, string] {
   const at = text.lastIndexOf(":");
-  if (at < 0) throw new Error(`--${name} needs a value like column:8.`);
+  if (at < 0) throw new Error(`--${name} needs a value like ${name === "sweep" ? "2:32" : "column:8"}.`);
   return [text.slice(0, at), text.slice(at + 1)];
 }
 
@@ -91,7 +98,7 @@ export async function main(args: string[], write: (text: string) => void = (t) =
   if (!file) throw new Error("Give a file name, or - for standard input.");
   const maxRows = count(o["max-rows"], "max-rows", 500_000);
   if (maxRows < 1) throw new Error("--max-rows must be at least 1.");
-  const table = await readBytes(file === "-" ? process.stdin : createReadStream(file), { maxRows, seed });
+  const table = await readBytes(gunzipIfNeeded(file === "-" ? process.stdin : createReadStream(file)), { maxRows, seed });
 
   if (command === "columns") {
     const rows = profileColumns(table).map((c) => `${c.name}\t${c.kind}\t${c.distinct}\t${(c.topShare * 100).toFixed(1)}%\t${c.topValue || "(blank)"}`);
@@ -114,13 +121,19 @@ export async function main(args: string[], write: (text: string) => void = (t) =
     compound = { kind: "time", column, unit: unit as TimeUnit };
   }
   const strategies = o.strategies ? (list(o.strategies) as StrategyName[]) : undefined;
-  const wrong = strategies?.find((s) => !STRATEGIES.includes(s));
-  if (wrong) throw new Error(`Unknown strategy "${wrong}". Use ${STRATEGIES.join(", ")}.`);
+  let sweep: Config["sweep"];
+  if (o.sweep !== undefined) {
+    const [from, to] = pair(o.sweep, "sweep");
+    if (!/^\d+$/.test(from) || !/^\d+$/.test(to)) throw new Error("--sweep needs two whole numbers, like 2:32.");
+    sweep = { from: Number(from), to: Number(to) };
+  }
+  const compareKeys = (o["compare-key"] ?? []).map(list);
   const config: Config = {
     key: list(o.key), shards: count(o.shards, "shards", 8), windows: count(o.windows, "windows", 24), virtualNodes: count(o.vnodes, "vnodes", 128),
     hash: (o.hash ?? "murmur3") as HashName, queries: parseQueries((o.query ?? []).join("\n")),
     ...(o.reshard && { reshardTo: count(o.reshard, "reshard", 0) }), ...(o.weight && { weight: o.weight }), ...(o.time && { time: o.time }),
     ...(range && { range }), ...(compound && { compound }), ...(strategies && { strategies }),
+    ...(compareKeys.length && { compareKeys }), ...(sweep && { sweep }),
   };
   const report = analyze(table, config);
   await emit(format === "json" ? toJson(report) : toMarkdown(report));

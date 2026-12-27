@@ -1,5 +1,5 @@
 import { WORKLOADS, parseQueries, parseTime, reachText, type ColumnProfile, type CompoundSuffix, type Config, type RangeSplits, type Report, type StrategyName, type TimeUnit, type WorkloadName } from "../engine/index.ts";
-import { heatmap, ramp, isDark, shardBars, windowLabel } from "./charts.ts";
+import { heatmap, ramp, isDark, shardBars, sweepChart, windowLabel } from "./charts.ts";
 import { byId, compact, h, percent, ratio, whole } from "./dom.ts";
 import type { Request, Response } from "./worker.ts";
 
@@ -10,6 +10,7 @@ const send = (request: Request) => worker.postMessage(request);
 
 let profile: ColumnProfile[] = [];
 let key: string[] = [];
+let otherKey: string[] = [];
 let source = "";
 let report: Report | null = null;
 let exports = { markdown: "", json: "" };
@@ -45,7 +46,13 @@ function readConfig(): Config {
   const range: RangeSplits = mode === "custom" ? { mode, points: byId<HTMLTextAreaElement>("points").value.split("\n") }
     : mode === "history" ? { mode, fraction: wholeNumber("fraction", "Oldest rows") / 100 } : { mode: "even" };
   const weight = select("weight").value;
+  const from = input("sweep-from").value.trim();
+  const to = input("sweep-to").value.trim();
+  if (Boolean(from) !== Boolean(to)) throw new Error("Fill in both shard counts to try, or clear both.");
   return {
+    ...(otherKey.length && { compareKeys: [otherKey] }),
+    ...(from && { sweep: { from: wholeNumber("sweep-from", "The first shard count to try"), to: wholeNumber("sweep-to", "The last shard count to try") } }),
+    ...(input("redis").checked && { strategies: ["modulo", "ring", "range", "compound", "redis-cluster"] as StrategyName[] }),
     key, shards: wholeNumber("shards", "The shard count"),
     ...(input("reshard").value.trim() && { reshardTo: wholeNumber("reshard", "The new shard count") }),
     hash: select("hash").value as "murmur3" | "fnv1a", virtualNodes: wholeNumber("vnodes", "Virtual nodes"),
@@ -69,6 +76,11 @@ function drawKey(): void {
     onclick: () => { key = key.filter((k) => k !== name); keyChanged(); },
   }, `${name} ×`)));
   options(select("key-add"), [{ value: "", label: key.length ? "Choose another" : "Choose a column" }, ...profile.filter((c) => !key.includes(c.name)).map((c) => ({ value: c.name, label: c.name }))], "");
+  byId("other-key").replaceChildren(...otherKey.map((name) => h("button", {
+    type: "button", title: "Remove from the key to compare with", "aria-label": `Remove ${name} from the key to compare with`,
+    onclick: () => { otherKey = otherKey.filter((k) => k !== name); keyChanged(); },
+  }, `${name} ×`)));
+  options(select("other-key-add"), [{ value: "", label: otherKey.length ? "Choose another" : "None" }, ...profile.filter((c) => !otherKey.includes(c.name)).map((c) => ({ value: c.name, label: c.name }))], "");
 }
 
 function keyChanged(): void {
@@ -134,7 +146,9 @@ function tableReady(message: Extract<Response, { type: "table" }>): void {
   if (!same) {
     const likely = profile.find((c) => /(tenant|customer|account|org|user|client).*id$/i.test(c.name)) ?? profile.find((c) => c.kind !== "time") ?? profile[0]!;
     key = [generated ? "tenant_id" : likely.name];
+    otherKey = [];
   }
+  otherKey = otherKey.filter((k) => names.includes(k));
   const none = { value: "", label: "None" };
   const all = profile.map((c) => ({ value: c.name, label: c.name }));
   const keep = (id: string, fallback: string) => (same ? select(id).value : fallback);
@@ -188,7 +202,7 @@ function draw(): void {
       ]), "Strategies side by side"));
 
   const cards = h("section", {}, h("h2", {}, "Load per shard"),
-    h("p", {}, `Load is ${config.weight ? `the total of ${config.weight}` : "the number of rows"}. All four charts use the same scale.`),
+    h("p", {}, `Load is ${config.weight ? `the total of ${config.weight}` : "the number of rows"}. All ${results.length} charts use the same scale.`),
     h("div", { class: "legend" }, swatch("var(--bar)", "Shard"), swatch("var(--largest)", "Largest shard, with its ratio to the average"), h("span", {}, h("i", { class: "dash" }), "Average shard")),
     h("div", { class: "grid" }, ...results.map((r) => h("article", { class: "card" },
       h("h3", {}, r.label), h("p", { class: "how" }, r.how),
@@ -199,7 +213,34 @@ function draw(): void {
         table(["Shard", "Rows", "Load"], r.rows.perShard.map((n, i) => [String(i), whole(n), whole(r.load.perShard[i]!)]), `${r.label}: numbers per shard`)),
     ))));
 
-  const parts: Node[] = [compare, cards];
+  const parts: Node[] = [compare];
+  if (report.otherKeys.length) {
+    const moved = Boolean(config.reshardTo && config.reshardTo !== config.shards);
+    parts.push(h("section", { id: "keys" }, h("h2", {}, "Keys side by side"),
+      h("p", {}, "Both keys were run with the same shard count and settings. The charts below are for the first key."),
+      table(["Key", "Strategy", "Distinct keys", "Largest shard / average", "Biggest single key", "Busiest shard within a time window", ...(moved ? ["Rows moved"] : []), ...(config.queries?.length ? ["Queries that reach one shard"] : [])],
+        [{ key: config.key, results }, ...report.otherKeys].flatMap((k) => k.results.map((r) => [`${k.key.join(", ")}`, r.label, whole(r.distinctKeys),
+          ratio(r.load.maxToAverage),
+          cell(percent(r.hotKey.topShare), r.biggestKeys[0]!.key, r.hotKey.level === "too-big" ? "Too big for one shard" : ""),
+          r.time ? ratio(r.time.averageHotRatio) : "No time column",
+          ...(moved ? [r.reshard ? percent(r.reshard.rowsMovedShare) : "None"] : []),
+          ...(config.queries?.length ? [`${r.queries.filter((q) => q.reach === "one").length} of ${r.queries.length}`] : []),
+        ])), "Keys side by side")));
+  }
+  parts.push(cards);
+  if (results.some((r) => r.sweep)) {
+    const swept = results.filter((r) => r.sweep);
+    const top = Math.min(1, Math.ceil(Math.max(...swept.flatMap((r) => r.sweep!.map((p) => p.largestShare))) * 10) / 10);
+    parts.push(h("section", { id: "sweep" }, h("h2", {}, "As the shard count changes"),
+      h("p", {}, `The largest shard's share of all load at each shard count. When the line stops falling, more shards no longer make the largest one smaller. Each count is reached from the ${config.shards} you have now.`),
+      h("div", { class: "legend" }, h("span", {}, h("i", { class: "line" }), "Largest shard"), h("span", {}, h("i", { class: "dash" }), "An even split"), h("span", {}, h("i", { class: "dot" }), "Now")),
+      h("div", { class: "grid" }, ...swept.map((r) => h("article", { class: "card" },
+        h("h3", {}, r.label),
+        sweepChart(r, chartWidth, top),
+        h("details", { class: "data", id: `sweep-${r.strategy}` }, h("summary", {}, "Show as a table"),
+          table(["Shards", "Largest shard's share", "Compared with average", "An even split", `Rows moved from ${r.shards}`], r.sweep!.map((p) => [String(p.shards), percent(p.largestShare), ratio(p.maxToAverage), percent(1 / p.shards), percent(p.rowsMovedShare)]), `${r.label}: shard counts`)),
+      )))));
+  }
   if (config.queries?.length) {
     parts.push(h("section", {}, h("h2", {}, "Which queries reach one shard"),
       h("p", {}, "A query that must ask every shard gets slower and costs more as you add shards."),
@@ -300,7 +341,8 @@ drop.addEventListener("drop", (event) => {
   if (file) openFile(file);
 });
 select("key-add").addEventListener("change", () => { const name = select("key-add").value; if (name) { key = [...key, name]; keyChanged(); } });
-for (const id of ["shards", "reshard", "weight", "time", "queries", "hash", "vnodes", "split-mode", "fraction", "points", "suffix", "bucket-column", "buckets"]) {
+select("other-key-add").addEventListener("change", () => { const name = select("other-key-add").value; if (name) { otherKey = [...otherKey, name]; keyChanged(); } });
+for (const id of ["sweep-from", "sweep-to", "redis", "shards", "reshard", "weight", "time", "queries", "hash", "vnodes", "split-mode", "fraction", "points", "suffix", "bucket-column", "buckets"]) {
   byId(id).addEventListener("input", () => { showRows(); run(); });
 }
 

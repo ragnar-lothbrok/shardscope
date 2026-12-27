@@ -26,11 +26,12 @@
 </ul>
 
 <h2>What you get</h2>
-<div class="scroll"><table><thead><tr><th scope="col">Question</th><th scope="col">What shardscope shows</th></tr></thead><tbody><tr><td>Is it balanced?</td><td>Rows and load per shard, and the largest shard compared with the average.</td></tr><tr><td>Is one key too big?</td><td>The ten biggest keys, and a warning when one key alone is larger than an average shard, so adding shards cannot fix it.</td></tr><tr><td>Does the hot spot move?</td><td>A grid of shards against time. A key can look even in total while one shard takes all of today's writes.</td></tr><tr><td>What does adding shards cost?</td><td>The share of rows that move when you go from N to M shards, next to what theory predicts.</td></tr><tr><td>Do my queries fit?</td><td>For each query you list, whether it reaches one shard, several, or all of them.</td></tr><tr><td>Is it just chance?</td><td>A rough estimate of how uneven random placement would be, so small samples are not over-read.</td></tr></tbody></table></div>
+<div class="scroll"><table><thead><tr><th scope="col">Question</th><th scope="col">What shardscope shows</th></tr></thead><tbody><tr><td>Is it balanced?</td><td>Rows and load per shard, and the largest shard compared with the average.</td></tr><tr><td>Is one key too big?</td><td>The ten biggest keys, and a warning when one key alone is larger than an average shard, so adding shards cannot fix it.</td></tr><tr><td>Does the hot spot move?</td><td>A grid of shards against time. A key can look even in total while one shard takes all of today's writes.</td></tr><tr><td>What does adding shards cost?</td><td>The share of rows that move when you go from N to M shards, next to what theory predicts.</td></tr><tr><td>Do my queries fit?</td><td>For each query you list, whether it reaches one shard, several, or all of them.</td></tr><tr><td>Which key is better?</td><td>A second candidate key run with the same settings, in one table next to the first.</td></tr><tr><td>When do more shards stop helping?</td><td>The largest shard's share of load at each shard count in a range you choose, against an even split, with the rows that would move.</td></tr><tr><td>Is it just chance?</td><td>A rough estimate of how uneven random placement would be, so small samples are not over-read.</td></tr></tbody></table></div>
 <p>The results are written as plain trade-offs, for and against each strategy. The tool does not pick a winner, because that depends on which of these matters most to you.</p>
 
 <h2>The four strategies</h2>
 <div class="scroll"><table><thead><tr><th scope="col">Strategy</th><th scope="col">How rows are placed</th><th scope="col">Typical trade-off</th></tr></thead><tbody><tr><td>Hash modulo N</td><td><code>hash(key) mod N</code></td><td>Even spread and simple. Changing N moves most of the data.</td></tr><tr><td>Consistent hashing</td><td>Each shard owns several points on a ring of hash values. A key goes to the next point at or after its hash.</td><td>Changing N moves only about the share the new shards take. Slightly less even.</td></tr><tr><td>Range</td><td>Keys are sorted and cut at split points.</td><td>Range queries stay on few shards. Steadily increasing keys send all new rows to one shard.</td></tr><tr><td>Compound key</td><td>The key plus a second part (a hash bucket, or the hour, day or month), hashed together.</td><td>Splits a key that is too big. Reading the whole key then means asking several shards.</td></tr></tbody></table></div>
+<p>A fifth, optional strategy places keys by <a href="cli.html#redis">Redis Cluster slot</a>. It is off unless you ask for it.</p>
 
 <h2>How the parts fit</h2>
 <pre class="diagram">
@@ -53,9 +54,10 @@
 
 <h2>Using the page</h2>
 <ol>
-<li>Open a CSV or JSONL file, or pick a made-up workload and press Generate.</li>
+<li>Open a CSV or JSONL file, or pick a made-up workload and press Generate. A gzip file such as <code>sample.csv.gz</code> is unpacked in the browser tab.</li>
 <li>Choose the key columns. Order matters for range and for query fit.</li>
-<li>Set the shard count now and the count you might change to.</li>
+<li>Optionally build a second key under "Compare with another key".</li>
+<li>Set the shard count now and the count you might change to. "Try counts from" and "to" set the range for the shard count charts; clear both to skip them.</li>
 <li>Optionally pick a load column (a number to add up, such as bytes) and a time column.</li>
 <li>List your common queries, one per line: a name, a colon, then the columns the query filters on. Write <code>created_at (range)</code> for a range filter.</li>
 <li>Read the side-by-side table, then the notes under each chart. Download the report as Markdown or JSON.</li>
@@ -79,7 +81,9 @@
 <li>Load is whatever you count: rows, or one numeric column. Replicas, caches, indexes and read traffic are not modelled.</li>
 <li>Files over 500,000 rows are read to the end, and a random sample of 500,000 is kept.</li>
 <li>JSON input must have one object per line. Dates must be ISO 8601 or Unix time; a date with no zone is read as UTC.</li>
-<li>Up to 1,024 shards.</li>
+<li>Up to 1,024 shards. One second key on the page, up to four on the command line.</li>
+<li>The shard count charts start from the current count each time. For range, that means splitting or merging the ranges you have now, not drawing fresh ones.</li>
+<li>Only gzip is unpacked. Zip and other archive formats are not read.</li>
 </ul>
 
 </main>

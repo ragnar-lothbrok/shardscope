@@ -20,8 +20,11 @@ A shard key is hard to change later, and the usual advice ("high cardinality, no
 - **Hot shards over time**: a grid of shards against time. A key can look even in total while one shard takes all of today's writes.
 - **Resharding**: how many rows move when you go from N to M shards, next to what theory predicts.
 - **Query fit**: list your common queries by the columns they filter on, and see which reach one shard and which must ask them all.
+- **Two keys side by side**: name a second candidate key and get both in one table, run with the same settings.
+- **Shard count sweep**: the largest shard's share of load at every shard count in a range, against an even split, with the rows that would move. It shows where adding shards stops helping.
+- **Redis Cluster slots** (optional): place keys by the slot rule in the Redis Cluster specification.
 - **A check against chance**: a rough estimate of how uneven random placement would be, so a small sample is not over-read.
-- **Your data or made-up data**: load a CSV or JSONL file, or generate one of four seeded workloads (even, a few very large tenants, time-ordered ids, seasonal spikes).
+- **Your data or made-up data**: load a CSV or JSONL file (gzip files are unpacked as they are read), or generate one of four seeded workloads (even, a few very large tenants, time-ordered ids, seasonal spikes).
 - **Export** as Markdown or JSON.
 
 The results are written as plain trade-offs for and against each strategy. The tool does not pick a winner, because that depends on which of these matters most to you.
@@ -36,9 +39,9 @@ There is no server, database or account.
 ## Quick start: the page
 
 1. Open <https://ragnar-lothbrok.github.io/shardscope/>.
-2. Open a CSV or JSONL file, or pick a workload and press Generate.
+2. Open a CSV or JSONL file (a `.gz` of either works too), or pick a workload and press Generate.
 3. Choose the key columns, the shard count now and the count you might change to.
-4. Optionally pick a load column and a time column, and list your common queries.
+4. Optionally pick a load column and a time column, list your common queries, and add a second key to compare.
 
 Results update as you change settings.
 
@@ -80,6 +83,23 @@ Input can also be piped, and the report can be JSON:
 node dist/cli.js generate --rows 1000 | node dist/cli.js analyze - --key tenant_id --format json
 ```
 
+To compare a second key and see a range of shard counts, on a gzip file:
+
+```sh
+gzip -k sample.csv
+node dist/cli.js analyze sample.csv.gz --key tenant_id --shards 8 --reshard 10 \
+  --weight bytes --compare-key user_id --sweep 4:16
+```
+
+The report gains a "Keys side by side" table, which for this sample starts:
+
+| Key | Strategy | Distinct keys | Load, largest / average | Biggest key |
+| --- | --- | --- | --- | --- |
+| tenant\_id | Hash modulo N | 1,000 | 4.05x | 28.9% (too big) |
+| user\_id | Hash modulo N | 9,736 | 1.10x | 0.5% |
+
+and an "As the shard count changes" table with one line for each count from 4 to 16.
+
 If something goes wrong, the command prints a one-line message to standard error and exits with code 1.
 
 ## Options
@@ -91,10 +111,12 @@ If something goes wrong, the command prints a one-line message to standard error
 | `--key a,b` | Key columns, in order | required |
 | `--shards N` | Shard count | 8 |
 | `--reshard M` | Also work out a move from N to M shards | not set |
+| `--compare-key a,b` | Another key to run the same way; repeat for more, up to 4 | not set |
+| `--sweep FROM:TO` | Largest shard and rows moved at each shard count in the range | not set |
 | `--weight COLUMN` | Numeric column to add up as load | count rows |
 | `--time COLUMN` | Time column, for load over time | not set |
 | `--windows N` | Number of time windows | 24 |
-| `--strategies LIST` | Any of `modulo,ring,range,compound` | all four |
+| `--strategies LIST` | Any of `modulo,ring,range,compound`, and `redis-cluster` | the first four |
 | `--hash NAME` | `murmur3` or `fnv1a` | `murmur3` |
 | `--vnodes N` | Virtual nodes per shard | 128 |
 | `--splits a,b,c` | Your own range split points | divide the sample evenly |
@@ -142,12 +164,20 @@ The [engine page](https://ragnar-lothbrok.github.io/shardscope/docs/api.html) of
 
 **Query fit.** A query reaches one shard when it gives exact values for the whole key. A partial key is worked out from your data where possible: for ranges, the shards a key prefix crosses; for compound keys, the shards its buckets hash to.
 
+**Two keys.** Each extra key is run through the same strategies with the same shard count, load column and queries. Split points you typed for range belong to the first key, so the other keys get an even split.
+
+**Shard count sweep.** For each count in the range, the tool reshards from the current count and records the largest shard's share of load and the rows moved. For the hash strategies this is the same placement as starting with that count. For range it means splitting or merging the ranges you have now. A range wider than 64 counts is sampled at even steps.
+
+**Redis Cluster slots.** The slot is `CRC16(key) mod 16384`, and when the key contains `{...}` with something inside, only that part is hashed [7]. Slots are split evenly across the nodes, and a change of node count moves as few slots as possible. Key columns are joined with a colon.
+
+**Gzip.** A file that starts with the gzip signature is unpacked with the platform's own decompressor, in the browser tab or in Node, and then read as usual.
+
 **Hash functions.** MurmurHash3 x86_32 [3] and FNV-1a 32 [4], over the UTF-8 text of the key.
 
 ## What is a model and what is real
 
-- **Real**: the file reading, the arithmetic and the hash functions. The hashes are checked against published test values, and the moved-row counts against the formulas above.
-- **A model**: where rows land. No database is contacted, and no product's placement is reproduced. Real systems use their own hash functions, chunk sizes, balancers and replica rules, so expect the overall pattern to carry over, not the exact shard numbers.
+- **Real**: the file reading, the arithmetic and the hash functions. The hashes are checked against published test values, and the moved-row counts against the formulas above. The Redis Cluster slot of a key follows the published rule and is checked against the values in the Redis documentation [7, 8].
+- **A model**: where rows land. No database is contacted, and no product's placement is reproduced. That includes the Redis Cluster strategy beyond the slot number: which node holds a slot, and which slots move in a rebalance, are decided by whoever runs the cluster. Real systems use their own hash functions, chunk sizes, balancers and replica rules, so expect the overall pattern to carry over, not the exact shard numbers.
 - **Made up**: the four generated workloads. They are there to try the tool and to show typical problems, and they describe nobody's real traffic.
 
 ## Limits
@@ -157,7 +187,9 @@ The [engine page](https://ragnar-lothbrok.github.io/shardscope/docs/api.html) of
 - Load is whatever you count: rows, or one numeric column. Replicas, caches, indexes and read traffic are not modelled unless your column includes them.
 - Files over 500,000 rows are read to the end, but only a random sample of 500,000 is kept in memory. The CLI can change this with `--max-rows`.
 - JSON files must have one object per line. Dates must be ISO 8601 or Unix time, and dates with no zone are read as UTC.
-- One key is tested at a time, under four strategies. To compare two candidate keys, run it twice.
+- The page compares one second key; the command line up to four. The charts are always for the first key.
+- Only gzip is unpacked. Zip and other archive formats are not read.
+- The Redis Cluster strategy needs the key column to hold the key as Redis stores it.
 - Up to 1,024 shards.
 
 ## Project layout
@@ -166,6 +198,7 @@ The [engine page](https://ragnar-lothbrok.github.io/shardscope/docs/api.html) of
 src/engine/   the engine: reading data, placing rows, building the report
 src/cli/      the command line
 src/web/      the page's script and its background worker
+src/shared/   code the command line and the page both use (gzip reading)
 site/         the page's HTML and CSS
 docs/         the docs site (plain HTML and CSS)
 test/         tests
@@ -181,7 +214,7 @@ npm run build       # builds dist/
 npm run dev         # builds and serves the page on http://127.0.0.1:4391, docs at /docs/
 ```
 
-The tests check the hashes against published vectors, evenness on unique keys, a data set with a known heavy key, rows moved against the formulas above, range splits, quoted CSV fields, repeatable seeds, the command line from end to end, and that the docs still match the code. The page itself has no automated browser tests; it is checked by hand.
+The tests check the hashes against published vectors, evenness on unique keys, a data set with a known heavy key, rows moved against the formulas above, range splits, quoted CSV fields, repeatable seeds, the command line from end to end, the newer features (two keys, the shard count sweep, gzip input, Redis Cluster slots), and that the docs still match the code. The page itself has no automated browser tests; it is checked by hand.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for how to propose a change.
 
@@ -193,6 +226,23 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for how to propose a change.
 4. L. Noll et al., [RFC 9923: The FNV Non-Cryptographic Hash Algorithm](https://www.rfc-editor.org/rfc/rfc9923.txt), 2026.
 5. MongoDB manual, [Choose a Shard Key](https://www.mongodb.com/docs/manual/core/sharding-choose-a-shard-key/), for cardinality, frequency and steadily increasing keys.
 6. [RFC 4180](https://www.rfc-editor.org/rfc/rfc4180.txt), for CSV quoting.
+7. Redis, [Redis Cluster specification](https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/), for key slots, the CRC16 variant and hash tags.
+8. Redis, [Scale with Redis Cluster](https://redis.io/docs/latest/operate/oss_and_stack/management/scaling/), for example keys and their slots.
+
+## Decisions made for the owner to confirm
+
+These were choices with more than one reasonable answer. Each is easy to change.
+
+- **Which database preset to build first: Redis Cluster only.** Its slot rule is short, fully published and comes with test values. Presets for other databases are not built.
+- **The Redis Cluster strategy is off by default.** It runs when named in `--strategies`, or ticked under "Strategy settings" on the page, so existing reports do not change.
+- **Slots are split evenly across nodes**, and a change of node count moves the fewest slots possible. A real cluster's slot map is set by its operator.
+- **Several key columns are joined with a colon** for the Redis Cluster strategy.
+- **Option names**: `--compare-key` (repeatable) and `--sweep FROM:TO`.
+- **Limits**: up to 4 other keys in one run, and up to 64 shard counts in one sweep (a wider range is sampled at even steps).
+- **The page compares one second key**, and its shard count charts are on by default for 2 to 16 shards. The command line runs a sweep only when asked.
+- **Sweep charts show the largest shard's share of load**, with the rows moved in the hover text and the table, not as a second chart.
+- **Gzip is detected from the first two bytes of the file**, not from its name.
+- **The version is now 0.2.0**, because the JSON report gained fields (`otherKeys`, and `sweep` on each result).
 
 ## Licence
 

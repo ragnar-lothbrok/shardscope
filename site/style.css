@@ -114,3 +114,7 @@ summary { cursor: pointer; }
   .move p { grid-column: 1; }
   th, td { padding: 8px 10px; }
 }
+.legend i.line { height: 0; width: 18px; border-top: 2px solid var(--bar); border-radius: 0; }
+.legend i.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--bar); }
+label.check { display: flex; align-items: center; gap: 8px; color: var(--text); }
+label.check input { width: auto; margin: 0; }

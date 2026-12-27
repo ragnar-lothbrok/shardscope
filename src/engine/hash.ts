@@ -49,3 +49,29 @@ export function hashString(name: HashName, text: string): number {
   const bytes = encoder.encode(text);
   return name === "fnv1a" ? fnv1aBytes(bytes) : murmur3Bytes(bytes);
 }
+
+/** CRC16, XMODEM variant (polynomial 0x1021, start value 0), as the Redis Cluster specification names it. */
+export function crc16(bytes: Uint8Array): number {
+  let crc = 0;
+  for (const byte of bytes) {
+    crc ^= byte << 8;
+    for (let bit = 0; bit < 8; bit++) crc = crc & 0x8000 ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
+  }
+  return crc;
+}
+
+export const REDIS_SLOTS = 16384;
+const utf8 = new TextEncoder();
+
+/**
+ * The Redis Cluster hash slot of a key: CRC16(key) mod 16384. When the key has a "{" with a "}"
+ * after it and at least one character between them, only that part is hashed (a hash tag).
+ */
+export function redisSlot(key: string): number {
+  const open = key.indexOf("{");
+  if (open !== -1) {
+    const close = key.indexOf("}", open + 1);
+    if (close > open + 1) key = key.slice(open + 1, close);
+  }
+  return crc16(utf8.encode(key)) % REDIS_SLOTS;
+}

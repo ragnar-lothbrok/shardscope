@@ -1,4 +1,4 @@
-import { hashString, type HashName } from "./hash.ts";
+import { REDIS_SLOTS, hashString, type HashName } from "./hash.ts";
 
 export function moduloShard(hash: number, shards: number): number {
   return hash % shards;
@@ -107,4 +107,34 @@ export function expectedModuloMove(from: number, to: number): number {
 /** The same for consistent hashing: only the added or removed shards' share moves. */
 export function expectedRingMove(from: number, to: number): number {
   return Math.abs(to - from) / Math.max(from, to);
+}
+
+/** Owner of each slot when the slots are cut into equal runs, one run per node. */
+export function evenSlots(nodes: number, slots: number = REDIS_SLOTS): Int32Array {
+  return Int32Array.from({ length: slots }, (_, slot) => Math.floor((slot * nodes) / slots));
+}
+
+/**
+ * Change the number of nodes while moving as few slots as possible: nodes with more than an even
+ * share give up their highest slots, and nodes numbered `to` or above give up all of them.
+ */
+export function rebalanceSlots(owners: Int32Array, to: number): Int32Array {
+  const total = owners.length;
+  const target = (node: number) => Math.floor(total / to) + (node < total % to ? 1 : 0);
+  const next = Int32Array.from(owners);
+  const have = new Int32Array(Math.max(to, owners.reduce((a, b) => Math.max(a, b), 0) + 1));
+  for (const owner of owners) have[owner]!++;
+  const free: number[] = [];
+  for (let slot = total - 1; slot >= 0; slot--) {
+    const owner = next[slot]!;
+    if (owner >= to) free.push(slot);
+    else if (have[owner]! > target(owner)) { have[owner]!--; free.push(slot); }
+  }
+  let node = 0;
+  for (const slot of free) {
+    while (have[node]! >= target(node)) node++;
+    next[slot] = node;
+    have[node]!++;
+  }
+  return next;
 }

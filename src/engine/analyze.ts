@@ -1,16 +1,20 @@
-import { HASH_NAMES, hashString, type HashName } from "./hash.ts";
+import { HASH_NAMES, hashString, redisSlot, type HashName } from "./hash.ts";
 import { PART, asCodes, columnsOf, comparatorFor, groupRows, readTimes, readWeights, valueAt, type Comparator, type Times, type Units } from "./keys.ts";
-import { HashRing, evenRanges, expectedModuloMove, expectedRingMove, moduloShard, reshardRanges, type Segment } from "./placement.ts";
+import { HashRing, evenRanges, evenSlots, expectedModuloMove, expectedRingMove, moduloShard, rebalanceSlots, reshardRanges, type Segment } from "./placement.ts";
 import type { Query } from "./queries.ts";
 import { getColumn, type Column, type LoadInfo, type Table } from "./table.ts";
 
-export type StrategyName = "modulo" | "ring" | "range" | "compound";
+export type StrategyName = "modulo" | "ring" | "range" | "compound" | "redis-cluster";
+/** The strategies that run when none are named. */
 export const STRATEGIES: readonly StrategyName[] = ["modulo", "ring", "range", "compound"];
+/** Strategies that follow one product's published rule. They run only when asked for. */
+export const PRESETS: readonly StrategyName[] = ["redis-cluster"];
 export const STRATEGY_LABELS: Record<StrategyName, string> = {
   modulo: "Hash modulo N",
   ring: "Consistent hashing",
   range: "Range",
   compound: "Compound key",
+  "redis-cluster": "Redis Cluster slots",
 };
 
 export type TimeUnit = "hour" | "day" | "month";
@@ -41,9 +45,36 @@ export interface Config {
   compound?: CompoundSuffix;
   queries?: Query[];
   strategies?: StrategyName[];
+  /** Other candidate keys to run with the same settings, for a side by side table. */
+  compareKeys?: string[][];
+  /** Also work out the largest shard and the rows moved at each shard count in this range. */
+  sweep?: { from: number; to: number };
 }
 
 export const MAX_SHARDS = 1024;
+export const MAX_COMPARE_KEYS = 4;
+export const MAX_SWEEP_COUNTS = 64;
+
+/** The shard counts a sweep tries: every count in the range, or 64 evenly spaced ones when the range is wider. */
+export function sweepCounts(from: number, to: number): number[] {
+  wholeNumber(from, "The first shard count to try", 1, MAX_SHARDS);
+  wholeNumber(to, "The last shard count to try", 1, MAX_SHARDS);
+  if (from >= to) throw new Error("The last shard count to try must be larger than the first.");
+  const step = Math.ceil((to - from + 1) / MAX_SWEEP_COUNTS);
+  const counts: number[] = [];
+  for (let n = from; n < to; n += step) counts.push(n);
+  counts.push(to);
+  return counts;
+}
+
+export interface SweepPoint {
+  shards: number;
+  /** Share of all load on the largest shard at this count. */
+  largestShare: number;
+  maxToAverage: number;
+  /** Share of rows that change shard when going from the current count to this one. */
+  rowsMovedShare: number;
+}
 
 export interface Spread {
   perShard: number[];
@@ -115,10 +146,14 @@ export interface StrategyResult {
   chanceRatio: number;
   time: TimeView | null;
   reshard: Reshard | null;
+  /** One point for each shard count tried, when a sweep was asked for. */
+  sweep: SweepPoint[] | null;
   queries: QueryFit[];
   good: string[];
   watch: string[];
 }
+
+export interface KeyResult { key: string[]; results: StrategyResult[] }
 
 export interface Report {
   tool: "shardscope";
@@ -127,10 +162,12 @@ export interface Report {
   config: Config;
   loadMeasure: string;
   results: StrategyResult[];
+  /** The same strategies run on each key in compareKeys. */
+  otherKeys: KeyResult[];
   notes: string[];
 }
 
-export const VERSION = "0.1.0";
+export const VERSION = "0.2.0";
 
 const DEFAULTS = {
   hash: "murmur3" as HashName,
@@ -158,8 +195,11 @@ interface Placement {
 
 export function analyze(table: Table, input: Config): Report {
   const config = { ...DEFAULTS, ...input };
-  if (config.key.length === 0) throw new Error("Pick at least one key column.");
-  if (new Set(config.key).size !== config.key.length) throw new Error("A key column is listed twice.");
+  const checkKey = (key: readonly string[]) => {
+    if (key.length === 0) throw new Error("Pick at least one key column.");
+    if (new Set(key).size !== key.length) throw new Error("A key column is listed twice.");
+  };
+  checkKey(config.key);
   wholeNumber(config.shards, "The shard count", 1, MAX_SHARDS);
   if (config.reshardTo !== undefined) wholeNumber(config.reshardTo, "The new shard count", 1, MAX_SHARDS);
   wholeNumber(config.virtualNodes, "Virtual nodes", 1, 1024);
@@ -167,8 +207,19 @@ export function analyze(table: Table, input: Config): Report {
   if (!HASH_NAMES.includes(config.hash)) throw new Error(`Unknown hash "${config.hash}". Use ${HASH_NAMES.join(" or ")}.`);
   if (config.compound.kind === "bucket") wholeNumber(config.compound.buckets, "Buckets", 1, MAX_SHARDS);
   if (config.compound.kind === "time" && !["hour", "day", "month"].includes(config.compound.unit)) throw new Error("The time bucket must be hour, day or month.");
+  const strategies = config.strategies ?? STRATEGIES;
+  const wrong = strategies.find((s) => !STRATEGIES.includes(s) && !PRESETS.includes(s));
+  if (wrong) throw new Error(`Unknown strategy "${wrong}". Use ${[...STRATEGIES, ...PRESETS].join(", ")}.`);
+  const others = config.compareKeys ?? [];
+  if (others.length > MAX_COMPARE_KEYS) throw new Error(`Compare at most ${MAX_COMPARE_KEYS} other keys in one run.`);
+  const seen = new Set([config.key.join(PART)]);
+  for (const key of others) {
+    checkKey(key);
+    if (seen.has(key.join(PART))) throw new Error(`The key ${key.join(", ")} is listed twice. Give each key to compare once.`);
+    seen.add(key.join(PART));
+  }
+  const counts = config.sweep ? sweepCounts(config.sweep.from, config.sweep.to) : null;
 
-  const keyColumns = columnsOf(table, config.key);
   const weights = config.weight ? readWeights(table, config.weight) : null;
   const times = config.time ? readTimes(table, config.time) : null;
   const load = weights?.weights ?? new Float64Array(table.rows).fill(1);
@@ -184,18 +235,35 @@ export function analyze(table: Table, input: Config): Report {
   if (times?.missing) notes.push(`${times.missing.toLocaleString("en-US")} rows have no readable ${config.time} and are left out of the time view.`);
 
   const bucketColumn = config.compound.kind === "bucket" ? config.compound.column : undefined;
-  if (bucketColumn && config.key.includes(bucketColumn) && (config.strategies ?? STRATEGIES).includes("compound")) {
-    notes.push(`The compound key takes its bucket from ${bucketColumn}, which is already in the key, so the bucket does not split any key further. Pick another column for it.`);
+  if (bucketColumn && strategies.includes("compound")) {
+    for (const key of [config.key, ...others]) {
+      if (key.includes(bucketColumn)) notes.push(`The compound key takes its bucket from ${bucketColumn}, which is already in the key ${key.join(", ")}, so the bucket does not split any key further. Pick another column for it.`);
+    }
+  }
+  if (strategies.includes("redis-cluster")) {
+    notes.push("Redis Cluster slots: the slot of each key follows the published rule (CRC16 of the key, mod 16384, with hash tags), and key columns are joined with a colon. Which node holds a slot is set by whoever runs the cluster. Here the slots are split evenly across the nodes, so node numbers may differ from a real cluster.");
+  }
+  if (others.length && config.range.mode === "custom" && strategies.includes("range")) {
+    notes.push("The split points you gave belong to the first key. The other keys use split points that divide this sample evenly.");
+  }
+  if (counts) {
+    notes.push("The shard count sweep starts from the current shard count each time. For range, that means splitting or merging the ranges you have now, not drawing fresh ones.");
   }
 
-  const results = (config.strategies ?? STRATEGIES).map((strategy) => {
-    let placement: Placement;
-    if (strategy === "compound") placement = placeCompound(table, keyColumns, config.compound, config.shards, config.hash);
-    else if (strategy === "range") placement = placeRange(table, keyColumns, config.range, config.shards, config.time ?? null, times);
-    else placement = placeHash(table, keyColumns, strategy, config.shards, config.hash, config.virtualNodes);
-    return measure(table, strategy, placement, load, times, config.windows, config.reshardTo, config.queries ?? []);
-  });
-  return { tool: "shardscope", version: VERSION, input: { ...table.info, rowsUsed: table.rows }, config, loadMeasure, results, notes };
+  const runKey = (key: readonly string[], range: RangeSplits): StrategyResult[] => {
+    const keyColumns = columnsOf(table, key);
+    return strategies.map((strategy) => {
+      let placement: Placement;
+      if (strategy === "compound") placement = placeCompound(table, keyColumns, config.compound, config.shards, config.hash);
+      else if (strategy === "range") placement = placeRange(table, keyColumns, range, config.shards, config.time ?? null, times);
+      else if (strategy === "redis-cluster") placement = placeRedis(table, keyColumns, config.shards);
+      else placement = placeHash(table, keyColumns, strategy, config.shards, config.hash, config.virtualNodes);
+      return measure(table, strategy, placement, load, times, config.windows, config.reshardTo, config.queries ?? [], counts);
+    });
+  };
+  const results = runKey(config.key, config.range);
+  const otherKeys = others.map((key) => ({ key, results: runKey(key, config.range.mode === "custom" ? { mode: "even" } : config.range) }));
+  return { tool: "shardscope", version: VERSION, input: { ...table.info, rowsUsed: table.rows }, config, loadMeasure, results, otherKeys, notes };
 }
 
 const show = (value: string) => (value === "" ? "(blank)" : value);
@@ -234,6 +302,32 @@ function placeHash(table: Table, columns: Column[], kind: "modulo" | "ring", sha
         ? `A range on ${missing.join(", ")} cannot be hashed to one place.`
         : `No exact value for ${missing.join(", ")}, so the hash cannot be worked out.`;
       return { reach: "all", average: shards, most: shards, why };
+    },
+  };
+}
+
+/** Redis Cluster: CRC16 of the key picks one of 16384 slots, and each node holds a share of the slots. */
+function placeRedis(table: Table, columns: Column[], shards: number): Placement {
+  const units = groupRows(table.rows, columns.map(asCodes));
+  const slots = Int32Array.from(units.sampleRow, (row) => redisSlot(columns.map((c) => valueAt(c, row)).join(":")));
+  const owners = evenSlots(shards);
+  const names = columns.map((c) => c.name);
+  return {
+    units, shards, shardOf: slots.map((slot) => owners[slot]!),
+    label: (u) => columns.map((c) => show(valueAt(c, units.sampleRow[u]!))).join(" | "),
+    how: `CRC16(${names.join(":")}) mod 16384 gives the slot, and the slots are split evenly over ${shards} nodes`,
+    reshard: (to) => {
+      const next = rebalanceSlots(owners, to);
+      return {
+        shardOf: slots.map((slot) => next[slot]!),
+        expected: expectedRingMove(shards, to),
+        method: to > shards ? "Each new node takes an equal share of slots from every node already there." : "The slots of the nodes taken away are shared out among the nodes that stay.",
+      };
+    },
+    fit: (query) => {
+      const missing = names.filter((n) => !equals(query, n));
+      if (missing.length === 0) return { ...ONE, why: "Every key column has an exact value, so the slot is known." };
+      return { reach: "all", average: shards, most: shards, why: `No exact value for ${missing.join(", ")}, so the slot cannot be worked out.` };
     },
   };
 }
@@ -437,7 +531,7 @@ function spreadOf(perShard: Float64Array): Spread {
 
 function measure(
   table: Table, strategy: StrategyName, placement: Placement, load: Float64Array, times: Times | null,
-  windows: number, reshardTo: number | undefined, queries: readonly Query[],
+  windows: number, reshardTo: number | undefined, queries: readonly Query[], counts: readonly number[] | null,
 ): StrategyResult {
   const { units, shardOf, shards } = placement;
   const unitRows = new Float64Array(units.count);
@@ -483,6 +577,15 @@ function measure(
     };
   }
 
+  const sweep = counts && counts.map((n): SweepPoint => {
+    if (n === shards) return { shards: n, largestShare: loads.largestShare, maxToAverage: loads.maxToAverage, rowsMovedShare: 0 };
+    const next = placement.reshard(n).shardOf;
+    let moved = 0;
+    for (let u = 0; u < units.count; u++) if (next[u] !== shardOf[u]) moved += unitRows[u]!;
+    const { largestShare } = spreadOf(sumBy(unitLoad, next, Math.max(shards, n)));
+    return { shards: n, largestShare, maxToAverage: largestShare * n, rowsMovedShare: moved / table.rows };
+  });
+
   const known = new Set(table.columns.map((c) => c.name));
   const fits = queries.map((query): QueryFit => {
     const unknown = query.filters.filter((f) => !known.has(f.column)).map((f) => f.column);
@@ -493,7 +596,7 @@ function measure(
   const result: StrategyResult = {
     strategy, label: STRATEGY_LABELS[strategy], how: placement.how, shards,
     distinctKeys: units.count, emptyShards: rows.perShard.filter((n) => n === 0).length,
-    rows, load: loads, biggestKeys, hotKey, chanceRatio, time, reshard, queries: fits, good: [], watch: [],
+    rows, load: loads, biggestKeys, hotKey, chanceRatio, time, reshard, sweep, queries: fits, good: [], watch: [],
   };
   describe(result);
   return result;

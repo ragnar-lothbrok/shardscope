@@ -43,6 +43,7 @@ node --test test/parse.test.ts
 | `test/placement.test.ts` | Modulo, the hash ring, range splits, and moved rows against theory |
 | `test/analyze.test.ts` | Whole reports: balance, heavy keys, time view, resharding, query fit, errors |
 | `test/cli.test.ts` | The command line from end to end |
+| `test/features.test.ts` | Two keys side by side, the shard count sweep, gzip input, Redis Cluster slots |
 | `test/docs.test.ts` | That the docs still match the code |
 
 There are no automated browser tests. If you change the page, run `npm run dev`, open the address it prints (http://127.0.0.1:4391), and check it by hand: at desktop and phone width, in light and dark mode, with the browser console open and free of errors.
@@ -53,6 +54,7 @@ There are no automated browser tests. If you change the page, run `npm run dev`,
 src/engine/   the engine: reading data, placing rows, building the report. No browser or Node code.
 src/cli/      the command line, a thin layer over the engine
 src/web/      the page's script and its background worker
+src/shared/   code the command line and the page both use. Web standard APIs only.
 site/         the page's HTML and CSS
 docs/         the docs site: plain HTML and CSS, no build step
 test/         tests, run with Node's own test runner

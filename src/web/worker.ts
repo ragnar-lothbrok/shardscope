@@ -2,6 +2,7 @@ import {
   analyze, generateTable, profileColumns, readBytes, toJson, toMarkdown,
   type ColumnProfile, type Config, type GenerateOptions, type LoadInfo, type Report, type Table,
 } from "../engine/index.ts";
+import { gunzipIfNeeded } from "../shared/gunzip.ts";
 
 export type Request =
   | { type: "file"; file: File; seed: number }
@@ -35,7 +36,7 @@ async function handle(request: Request): Promise<void> {
   if (request.type === "generate") table = generateTable(request.options);
   else {
     let last = 0;
-    table = await readBytes(chunks(request.file), { seed: request.seed }, (bytes, rows) => {
+    table = await readBytes(gunzipIfNeeded(chunks(request.file)), { seed: request.seed }, (bytes, rows) => {
       if (bytes - last > 4_000_000) { last = bytes; send({ type: "progress", bytes, rows }); }
     });
   }

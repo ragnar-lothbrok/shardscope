@@ -1,6 +1,6 @@
 {
   "name": "shardscope",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Test shard key choices against your own data: balance, hot keys, resharding cost and query fit.",
   "license": "MIT",
   "author": "Raghunandan Gupta",

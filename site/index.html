@@ -26,8 +26,8 @@
   <form id="controls" autocomplete="off">
     <fieldset>
       <legend>Data</legend>
-      <label class="file" id="drop">Open a CSV or JSONL file, or drop one here
-        <input type="file" id="file" accept=".csv,.tsv,.txt,.jsonl,.ndjson,.json">
+      <label class="file" id="drop">Open a CSV or JSONL file, or drop one here. Gzip files (.gz) work too.
+        <input type="file" id="file" accept=".csv,.tsv,.txt,.jsonl,.ndjson,.json,.gz">
       </label>
       <p class="or">or make up a workload</p>
       <label>Workload <select id="workload"></select></label>
@@ -44,11 +44,22 @@
       <label>Add a key column <select id="key-add"></select></label>
     </fieldset>
     <fieldset>
+      <legend>Compare with another key</legend>
+      <div id="other-key" class="chips" role="group" aria-label="Columns of the key to compare with, in order"></div>
+      <label>Add a column <select id="other-key-add"></select></label>
+      <p class="hint">Optional. The second key is run with the same settings and shown next to the first.</p>
+    </fieldset>
+    <fieldset>
       <legend>Shards</legend>
       <div class="pair">
         <label>Now <input type="number" id="shards" min="1" max="1024" value="8"></label>
         <label>Change to <input type="number" id="reshard" min="1" max="1024" value="10"></label>
       </div>
+      <div class="pair">
+        <label>Try counts from <input type="number" id="sweep-from" min="1" max="1024" value="2"></label>
+        <label>to <input type="number" id="sweep-to" min="1" max="1024" value="16"></label>
+      </div>
+      <p class="hint">Shows the largest shard at each count. Clear both boxes to skip it.</p>
       <label>Load column <select id="weight"></select></label>
       <label>Time column <select id="time"></select></label>
     </fieldset>
@@ -78,6 +89,8 @@
         </select></label>
         <label id="bucket-column-row">Bucket comes from <select id="bucket-column"></select></label>
         <label id="buckets-row">Buckets <input type="number" id="buckets" min="1" max="1024" value="8"></label>
+        <label class="check"><input type="checkbox" id="redis"> Also show Redis Cluster key slots</label>
+        <p class="hint">Uses the key value as the Redis key: CRC16 of it, mod 16384, with hash tags.</p>
       </div>
     </details>
   </form>

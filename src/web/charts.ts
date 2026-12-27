@@ -55,6 +55,54 @@ export function shardBars(result: StrategyResult, max: number, width: number, me
   return svg;
 }
 
+/** The largest shard's share of load at each shard count, against the share an even split would give. */
+export function sweepChart(result: StrategyResult, width: number, top: number): SVGElement {
+  const points = result.sweep!;
+  const height = 170;
+  const box = { left: 44, right: 14, top: 12, bottom: 30 };
+  const plotW = Math.max(10, width - box.left - box.right);
+  const plotH = height - box.top - box.bottom;
+  const first = points[0]!.shards;
+  const last = points[points.length - 1]!.shards;
+  const x = (n: number) => box.left + (plotW * (n - first)) / Math.max(1, last - first);
+  const y = (v: number) => box.top + plotH * (1 - v / top);
+  const end = points[points.length - 1]!;
+  const svg = s("svg", { width, height, role: "img", "aria-label": `${result.label}: the largest shard holds ${percent(points[0]!.largestShare)} of the load at ${first} shards and ${percent(end.largestShare)} at ${last}. An even split at ${last} would be ${percent(1 / last)}.` });
+  for (const v of [0, top / 2, top]) {
+    svg.append(s("line", { x1: box.left, x2: width - box.right, y1: y(v), y2: y(v), stroke: "var(--line)" }));
+    svg.append(s("text", { x: box.left - 6, y: y(v) + 4, "text-anchor": "end" }, `${Math.round(v * 100)}%`));
+  }
+  const labelEvery = Math.max(1, Math.ceil((points.length * 26) / plotW));
+  points.forEach((p, i) => {
+    if (i % labelEvery === 0 || i === points.length - 1) {
+      if (i !== points.length - 1 && x(last) - x(p.shards) < 22) return;
+      svg.append(s("text", { x: x(p.shards), y: height - 14, "text-anchor": "middle" }, String(p.shards)));
+    }
+  });
+  svg.append(s("text", { x: box.left + plotW / 2, y: height - 1, "text-anchor": "middle" }, "shards"));
+  const path = (value: (n: number, i: number) => number) => points.map((p, i) => `${i ? "L" : "M"}${x(p.shards).toFixed(1)},${y(Math.min(top, value(p.shards, i))).toFixed(1)}`).join("");
+  svg.append(s("path", { d: path((n) => 1 / n), fill: "none", stroke: "var(--muted)", "stroke-width": 1.5, "stroke-dasharray": "6 4" }));
+  svg.append(s("path", { d: path((_, i) => points[i]!.largestShare), fill: "none", stroke: "var(--bar)", "stroke-width": 2, "stroke-linejoin": "round" }));
+  const now = points.find((p) => p.shards === result.shards);
+  if (now) svg.append(s("circle", { cx: x(now.shards), cy: y(now.largestShare), r: 5, fill: "var(--bar)", stroke: "var(--surface)", "stroke-width": 2 }));
+  const cross = s("line", { y1: box.top, y2: box.top + plotH, stroke: "var(--muted)", visibility: "hidden" });
+  const dot = s("circle", { r: 4, fill: "var(--bar)", stroke: "var(--surface)", "stroke-width": 2, visibility: "hidden" });
+  svg.append(cross, dot);
+  svg.addEventListener("pointermove", (event) => {
+    const at = event.clientX - svg.getBoundingClientRect().left;
+    let near = points[0]!;
+    for (const p of points) if (Math.abs(x(p.shards) - at) < Math.abs(x(near.shards) - at)) near = p;
+    for (const [name, value] of [["x1", x(near.shards)], ["x2", x(near.shards)]] as const) cross.setAttribute(name, String(value));
+    dot.setAttribute("cx", String(x(near.shards)));
+    dot.setAttribute("cy", String(y(Math.min(top, near.largestShare))));
+    cross.setAttribute("visibility", "visible");
+    dot.setAttribute("visibility", "visible");
+    showTip(event, `${near.shards} shards${near.shards === result.shards ? " (now)" : ""}\nLargest shard: ${percent(near.largestShare)} of load, ${ratio(near.maxToAverage)} the average\nAn even split: ${percent(1 / near.shards)}\n${near.shards === result.shards ? "No rows move" : `${percent(near.rowsMovedShare)} of rows move from ${result.shards}`}`);
+  });
+  svg.addEventListener("pointerleave", () => { hideTip(); cross.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); });
+  return svg;
+}
+
 const RAMP = ["#cce3fd", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd", "#1757ac", "#0e3d7e"];
 
 export const isDark = () => {

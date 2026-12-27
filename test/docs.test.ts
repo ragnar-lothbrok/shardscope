@@ -23,6 +23,7 @@ test("the docs name no option that does not exist", () => {
 
 test("every engine export is in the docs", () => {
   const page = read("api.html");
+  for (const name of engine.PRESETS) assert.ok(read("cli.html").includes(name) && page.includes(name), `${name} is missing from the docs`);
   for (const name of Object.keys(engine)) assert.ok(page.includes(`<code>${name}</code>`), `${name} is missing from docs/api.html`);
 });
 
@@ -30,9 +31,10 @@ test("every settings and report field is in the docs", () => {
   const page = read("api.html");
   const report = engine.analyze(engine.generateTable({ workload: "even", rows: 200, seed: 1 }), {
     key: ["tenant_id"], shards: 4, reshardTo: 5, time: "created_at", weight: "bytes", queries: engine.parseQueries("tenant_id"),
+    compareKeys: [["user_id"]], sweep: { from: 2, to: 6 },
   });
   const result = report.results[0]!;
-  const objects: object[] = [report, report.input, report.config, result, result.rows, result.biggestKeys[0]!, result.hotKey, result.time!, result.reshard!, result.queries[0]!];
+  const objects: object[] = [report, report.input, report.config, result, result.rows, result.biggestKeys[0]!, result.hotKey, result.time!, result.reshard!, result.queries[0]!, result.sweep![0]!, report.otherKeys[0]!];
   for (const object of objects) {
     for (const name of Object.keys(object)) assert.ok(page.includes(`<code>${name}</code>`), `${name} is missing from docs/api.html`);
   }

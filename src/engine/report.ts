@@ -42,6 +42,31 @@ export function toMarkdown(report: Report): string {
       queries.map((q, i) => [safe(q.query), ...results.map((r) => reachText(r.queries[i]!, r.shards))]),
     ), "");
   }
+  if (report.otherKeys.length) {
+    const keys = [{ key: config.key, results }, ...report.otherKeys];
+    out.push("## Keys side by side", "", "Every key was run with the same shard count and settings.", "");
+    out.push(markdownTable(
+      ["Key", "Strategy", "Distinct keys", "Load, largest / average", "Biggest key", "Busiest shard per time window", "Rows moved on resharding", "Queries that reach one shard"],
+      keys.flatMap((k) => k.results.map((r) => [
+        k.key.map(safe).join(", "), r.label, num(r.distinctKeys), ratio(r.load.maxToAverage),
+        `${pct(r.hotKey.topShare)}${r.hotKey.level === "too-big" ? " (too big)" : ""}`,
+        r.time ? `${ratio(r.time.averageHotRatio)} the average` : "no time column",
+        r.reshard ? pct(r.reshard.rowsMovedShare) : "not asked",
+        r.queries.length ? `${r.queries.filter((q) => q.reach === "one").length} of ${r.queries.length}` : "none given",
+      ])),
+    ), "");
+  }
+  if (results.some((r) => r.sweep)) {
+    out.push("## As the shard count changes", "", `The largest shard's share of all load at each shard count, with its ratio to the average shard and the rows moved to get there from ${config.shards} shards.`, "");
+    const counts = results.find((r) => r.sweep)!.sweep!.map((p) => p.shards);
+    out.push(markdownTable(
+      ["Shards", "An even split", ...results.filter((r) => r.sweep).map((r) => r.label)],
+      counts.map((n, i) => [String(n), pct(1 / n), ...results.filter((r) => r.sweep).map((r) => {
+        const p = r.sweep![i]!;
+        return `${pct(p.largestShare)} (${ratio(p.maxToAverage)}), ${pct(p.rowsMovedShare)} moved`;
+      })]),
+    ), "");
+  }
   for (const r of results) {
     out.push(`## ${r.label}`, "", safe(r.how), "");
     if (r.good.length) out.push("In its favour:", "", ...r.good.map((t) => `- ${safe(t)}`), "");
