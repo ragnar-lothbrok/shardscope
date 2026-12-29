@@ -29,6 +29,287 @@ A shard key is hard to change later, and the usual advice ("high cardinality, no
 
 The results are written as plain trade-offs for and against each strategy. The tool does not pick a winner, because that depends on which of these matters most to you.
 
+## Architecture and design
+
+shardscope has no server and no database. There are three ways in (the page, the command line and the importable module), and all three run the same engine on the machine where the data already is.
+
+### Architecture diagram
+
+```mermaid
+flowchart TB
+  subgraph tab["Your browser tab: nothing leaves it"]
+    file["CSV, JSONL or gzip file you pick"]
+    page["Page: settings, tables and charts"]
+    worker["Background worker"]
+    engineWeb["Engine"]
+    saved["Downloaded report: Markdown or JSON"]
+    file --> worker
+    page -->|"file, workload or settings"| worker
+    worker -->|"progress, column list, report"| page
+    worker --> engineWeb
+    engineWeb --> worker
+    page --> saved
+  end
+
+  subgraph machine["Your machine: command line"]
+    input["File on disk or standard input"]
+    cli["Command line"]
+    engineCli["Engine"]
+    output["Report on standard output or in a file"]
+    input --> cli
+    cli --> engineCli
+    engineCli --> cli
+    cli --> output
+  end
+
+  subgraph hosting["Outside the project"]
+    actions["GitHub Actions: test and build"]
+    pages["GitHub Pages: static files only"]
+    actions -->|"built page and docs"| pages
+  end
+
+  pages -->|"HTML, CSS and scripts, on page load"| page
+  code["Your own code"] -->|"imports"| module["Built engine module"]
+```
+
+The only network traffic is the browser fetching the page's own static files. The page's content security policy sets `connect-src 'none'`, so its scripts cannot send a request anywhere, and the file you open is read inside the tab.
+
+- **Page**: the form, the result tables, the charts and the downloads. `site/index.html`, `site/style.css`, `src/web/app.ts`, `src/web/charts.ts`, `src/web/dom.ts`.
+- **Background worker**: holds the loaded table and runs the engine, so the page stays responsive on large files. `src/web/worker.ts`.
+- **Engine**: reads CSV and JSONL, makes the sample workloads, places rows under each strategy and builds the report. No browser or Node code. `src/engine/`.
+- **Gzip reading**: unpacks gzip input for both the page and the command line. `src/shared/gunzip.ts`.
+- **Command line**: reads a file or standard input, turns options into engine settings, and prints the report. `src/cli/cli.ts`.
+- **Built engine module**: the engine as one file to import from your own code. Built to `dist/engine.js` by `scripts/build.mjs`.
+- **Docs site**: plain HTML and CSS, copied next to the page at build time. `docs/`.
+- **GitHub Actions**: on each push to `main`, runs the type check, the tests and the build, then hands the built page and docs to GitHub Pages. `.github/workflows/ci.yml`.
+- **GitHub Pages**: serves the built static files. It runs no code of ours and receives no data.
+
+### Main flows
+
+Opening a file on the page:
+
+```mermaid
+sequenceDiagram
+  actor User
+  participant Page
+  participant Worker as Background worker
+  participant Engine
+  User->>Page: Pick or drop a file
+  Page->>Worker: file
+  Worker->>Worker: Unpack if the file is gzip
+  loop each piece of the file
+    Worker->>Engine: Read rows into columns
+    Worker-->>Page: progress
+  end
+  Worker-->>Page: column list and row count
+  Page->>Page: Guess a key and a time column
+  Page->>Worker: analyze with the settings
+  Worker->>Engine: analyze the table
+  Engine-->>Worker: report
+  Worker-->>Page: report, Markdown and JSON
+  Page-->>User: Tables and charts
+  User->>Page: Change a setting
+  Page->>Worker: analyze with the new settings
+  Worker-->>Page: new report
+  User->>Page: Download Markdown or JSON
+```
+
+The table stays in the worker, so changing a setting reruns the analysis without reading the file again.
+
+Running `analyze` on the command line:
+
+```mermaid
+sequenceDiagram
+  actor User
+  participant CLI as Command line
+  participant Engine
+  User->>CLI: analyze sample.csv.gz with a key and options
+  CLI->>CLI: Check the options
+  CLI->>CLI: Open the file, unpack if gzip
+  CLI->>Engine: Read rows into a table
+  Engine-->>CLI: table
+  CLI->>Engine: analyze the table with the settings
+  Engine->>Engine: Place every key under each strategy
+  Engine->>Engine: Measure balance, big keys, time, moved rows, query fit
+  Engine-->>CLI: report
+  CLI->>Engine: Turn the report into Markdown or JSON
+  CLI-->>User: Report on standard output or in a file
+  Note over CLI,User: On a mistake, one line on standard error and exit code 1
+```
+
+### Data model
+
+There is no database. These are the structures the engine works with: the table it reads into, the settings it is given and the report it returns.
+
+```mermaid
+erDiagram
+  Table ||--|{ Column : has
+  Table ||--|| LoadInfo : describes
+  Config ||--o{ Query : lists
+  Query ||--o{ QueryFilter : has
+  Report ||--|| Config : echoes
+  Report ||--|| LoadInfo : includes
+  Report ||--|{ StrategyResult : results
+  Report ||--o{ KeyResult : otherKeys
+  KeyResult ||--|{ StrategyResult : results
+  StrategyResult ||--|| Spread : rows
+  StrategyResult ||--|| Spread : load
+  StrategyResult ||--|{ HeavyKey : biggestKeys
+  StrategyResult ||--|| HotKeyCheck : hotKey
+  StrategyResult ||--o| TimeView : time
+  StrategyResult ||--o| Reshard : reshard
+  StrategyResult ||--o{ SweepPoint : sweep
+  StrategyResult ||--o{ QueryFit : queries
+
+  Table {
+    number rows
+    list columns
+    object info
+  }
+  Column {
+    text name
+    list dict
+    list codes
+  }
+  LoadInfo {
+    number rowsRead
+    flag sampled
+    number badRows
+    number raggedRows
+    list warnings
+  }
+  Config {
+    list key
+    number shards
+    number reshardTo
+    text hash
+    number virtualNodes
+    text weight
+    text time
+    number windows
+    object range
+    object compound
+    list queries
+    list strategies
+    list compareKeys
+    object sweep
+  }
+  Query {
+    text name
+    list filters
+  }
+  QueryFilter {
+    text column
+    flag range
+  }
+  Report {
+    text tool
+    text version
+    object input
+    object config
+    text loadMeasure
+    list results
+    list otherKeys
+    list notes
+  }
+  KeyResult {
+    list key
+    list results
+  }
+  StrategyResult {
+    text strategy
+    text label
+    text how
+    number shards
+    number distinctKeys
+    number emptyShards
+    number chanceRatio
+    list good
+    list watch
+  }
+  Spread {
+    list perShard
+    number maxToAverage
+    number largestShard
+    number largestShare
+  }
+  HeavyKey {
+    text key
+    number rows
+    number load
+    number loadShare
+    number shard
+  }
+  HotKeyCheck {
+    number topShare
+    number usefulShards
+    text level
+  }
+  TimeView {
+    list starts
+    list load
+    list hotShard
+    list hotRatio
+    number averageHotRatio
+    number chanceRatio
+    number changes
+    number rowsWithoutTime
+  }
+  Reshard {
+    number from
+    number to
+    number rowsMovedShare
+    number loadMovedShare
+    number expectedShare
+    number maxToAverageAfter
+    text method
+  }
+  SweepPoint {
+    number shards
+    number largestShare
+    number maxToAverage
+    number rowsMovedShare
+  }
+  QueryFit {
+    text query
+    text reach
+    number average
+    number most
+    text why
+  }
+```
+
+A `Column` is dictionary encoded: `dict` holds each distinct value once, and `codes` holds one small number per row that points into it. `StrategyResult` also carries the nested parts drawn above (`rows`, `load`, `biggestKeys`, `hotKey`, `time`, `reshard`, `sweep`, `queries`). The types are in `src/engine/table.ts`, `src/engine/queries.ts` and `src/engine/analyze.ts`, and the [engine page](https://ragnar-lothbrok.github.io/shardscope/docs/api.html) of the docs describes every field.
+
+**Where state is kept.** In memory only.
+
+- On the page, the loaded table lives in the background worker, and the settings, the last report and the light or dark choice live in the page. Nothing is written to local storage, cookies or the address bar, so a reload starts again.
+- The command line keeps nothing between runs.
+
+**Files read.**
+
+- CSV with a header line. Comma, tab, semicolon and pipe delimiters are detected from the header.
+- JSONL, one object per line.
+- Either of those inside a gzip file.
+
+**Files written.**
+
+- The report as Markdown or as JSON (the `Report` structure above).
+- From `generate`, a sample workload as CSV or JSONL.
+
+### Design decisions
+
+- **Everything runs where the data is.** A table sample is often something you may not upload, so there is no server to send it to, and the page's content security policy blocks outgoing requests.
+- **One engine, three ways in.** The page, the command line and the module share `src/engine/`, so the same input gives the same numbers everywhere.
+- **The engine uses no browser or Node features.** That keeps it usable in a worker, in Node and in other people's code, and lets the tests run without a browser.
+- **Analysis runs in a background worker.** Half a million rows take seconds, and the page must stay usable while that happens.
+- **Columns are dictionary encoded.** Key columns repeat the same values many times, so storing each value once and a number per row keeps large samples in memory.
+- **Large files are sampled at random, not cut off.** Past the row limit, each new row replaces a random kept row, so a time-ordered file is not reduced to its oldest rows. A seed makes the sample repeatable.
+- **Keys are grouped before they are placed.** Every strategy places each distinct key once and then adds up its rows, which is why the sweep and the second key cost little extra.
+- **Hash placement is a stated model.** No database's own placement is copied, except the Redis Cluster slot rule, which is tested against published values.
+- **No winner is picked.** Each strategy gets points in its favour and points to watch, because the right trade-off depends on the workload.
+- **No runtime dependencies.** Only the build and type check tools are installed, so there is little to audit or keep up to date.
+
 ## Requirements
 
 - **The page**: a current browser. Nothing to install.
