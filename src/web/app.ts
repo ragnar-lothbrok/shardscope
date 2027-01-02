@@ -208,11 +208,13 @@ function draw(fresh = false): void {
   if (shownKey >= keys.length) shownKey = 0;
   const { key: chartKey, results } = keys[shownKey]!;
   const root = byId("results");
+  const width = root.clientWidth;
+  // Nothing to draw on while the page is hidden or closing. The size watcher draws again when there is.
+  if (width === 0) return;
   // Sand pours in for new numbers, not when the page is only resized or recoloured.
   root.classList.toggle("pour", fresh);
   // Keep open tables open and stop the page jumping while it is redrawn.
   const open = new Set([...root.querySelectorAll<HTMLDetailsElement>("details[open]")].map((d) => d.id));
-  const width = root.clientWidth;
   const twoUp = matchMedia("(min-width: 901px)").matches;
   const chartWidth = (twoUp ? (width - 16) / 2 : width) - 34;
   const max = Math.max(...results.map((r) => r.load.perShard[r.load.largestShard]!));

@@ -129,6 +129,15 @@ test("PostgreSQL partitions, and a JSON array work on the page", async () => {
   nothingWrong();
 });
 
+test("the charts wait while the page has no width, then come back", async () => {
+  const resize = (width: string) => page.eval(`(async () => { document.getElementById("output").style.width = "${width}"; await new Promise((done) => setTimeout(done, 200)); })()`);
+  await resize("0");
+  nothingWrong();
+  await resize("500px");
+  await page.until(`Number(document.querySelector("#results svg[role=img]").getAttribute("width")) < 500`, "charts at the new width");
+  nothingWrong();
+});
+
 test("clearing the shard counts to try removes the charts", async () => {
   await page.eval(`document.getElementById("sweep-from").value = ""`);
   await set("sweep-to", "");
