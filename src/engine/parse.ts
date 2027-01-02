@@ -73,7 +73,8 @@ export class CsvParser {
   }
 }
 
-export type InputFormat = "csv" | "jsonl";
+/** json is one array of objects. */
+export type InputFormat = "csv" | "jsonl" | "json";
 
 export interface LoadOptions {
   maxRows?: number;
@@ -98,6 +99,49 @@ function cell(value: unknown): string {
   return typeof value === "string" ? value : typeof value === "object" ? JSON.stringify(value) : String(value);
 }
 
+/** Cuts one JSON array into the text of its items, so a large file is never held or parsed whole. */
+class ArraySplitter {
+  #onItem: (text: string) => void;
+  #item = "";
+  #depth = 0;
+  #quoted = false;
+  #escaped = false;
+  #closed = false;
+  /** Something other than white space came after the array. */
+  extra = false;
+
+  constructor(onItem: (text: string) => void) { this.#onItem = onItem; }
+
+  write(text: string): void {
+    let from = 0;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i]!;
+      if (this.#closed) { if (c.trim()) this.extra = true; continue; }
+      if (this.#quoted) {
+        if (this.#escaped) this.#escaped = false;
+        else if (c === "\\") this.#escaped = true;
+        else if (c === '"') this.#quoted = false;
+      } else if (c === '"') this.#quoted = true;
+      else if (c === "{" || c === "[") { if (this.#depth++ === 0) from = i + 1; }
+      else if (c === "}" || c === "]") { if (--this.#depth === 0) { this.#end(text.slice(from, i)); this.#closed = true; } }
+      else if (c === "," && this.#depth === 1) { this.#end(text.slice(from, i)); from = i + 1; }
+    }
+    if (!this.#closed) this.#item += text.slice(from);
+  }
+
+  /** Returns false when the input stopped before the closing bracket. */
+  end(): boolean {
+    if (this.#closed) return true;
+    this.#end("");
+    return false;
+  }
+
+  #end(last: string): void {
+    this.#onItem(this.#item + last);
+    this.#item = "";
+  }
+}
+
 /** Feed text in pieces with write(), then call finish(). */
 export class TableReader {
   #builder: TableBuilder;
@@ -105,6 +149,7 @@ export class TableReader {
   #pending = "";
   #started = false;
   #csv: CsvParser | undefined;
+  #array: ArraySplitter | undefined;
   #columns: number[] | undefined;
   #line = "";
 
@@ -126,11 +171,14 @@ export class TableReader {
     if (!this.#started) this.#start();
     if (this.#csv) {
       if (!this.#csv.end()) this.#builder.info.warnings.push("The file ends inside a quoted field, so the last row may be wrong.");
+    } else if (this.#array) {
+      if (!this.#array.end()) this.#builder.info.warnings.push("The file ends before the JSON array is closed, so rows may be missing.");
+      if (this.#array.extra) this.#builder.info.warnings.push("The file has more text after the JSON array. It was not read.");
     } else {
       this.#jsonLine(this.#line);
     }
     const table = this.#builder.finish();
-    if (table.rows === 0) throw new Error("No data rows were found. A CSV needs a header line and at least one row; JSONL needs one object per line.");
+    if (table.rows === 0) throw new Error("No data rows were found. A CSV needs a header line and at least one row; JSON needs one object per line, or an array of objects.");
     return table;
   }
 
@@ -139,8 +187,8 @@ export class TableReader {
     const text = this.#pending.replace(/^\uFEFF/, "").replace(/^\s*[\n\r]/, "");
     this.#pending = "";
     const first = text.trimStart()[0];
-    this.#format ??= first === "{" || first === "[" ? "jsonl" : "csv";
-    if (this.#format === "jsonl" && first === "[") throw new Error("This looks like a JSON array. Please use JSONL, with one object on each line.");
+    this.#format ??= first === "{" ? "jsonl" : first === "[" ? "json" : "csv";
+    if (this.#format === "json") this.#array = new ArraySplitter((item) => this.#jsonLine(item));
     if (this.#format === "csv") {
       this.#csv = new CsvParser(guessDelimiter(text.split(/[\n\r]/, 1)[0]!), (row) => this.#csvRow(row));
     }
@@ -149,6 +197,7 @@ export class TableReader {
 
   #feed(text: string): void {
     if (this.#csv) return this.#csv.write(text);
+    if (this.#array) return this.#array.write(text);
     const lines = (this.#line + text).split("\n");
     this.#line = lines.pop()!;
     for (const line of lines) this.#jsonLine(line);

@@ -57,7 +57,7 @@ export function toMarkdown(report: Report): string {
     ), "");
   }
   if (results.some((r) => r.sweep)) {
-    out.push("## As the shard count changes", "", `The largest shard's share of all load at each shard count, with its ratio to the average shard and the rows moved to get there from ${config.shards} shards.`, "");
+    out.push("## As the shard count changes", "", `The largest shard's share of all load at each shard count, with its ratio to the average shard and the rows moved to get there from the shards in use now (${[...new Set(results.map((r) => r.shards))].join(" or ")}).`, "");
     const counts = results.find((r) => r.sweep)!.sweep!.map((p) => p.shards);
     out.push(markdownTable(
       ["Shards", "An even split", ...results.filter((r) => r.sweep).map((r) => r.label)],

@@ -1,20 +1,22 @@
 import { HASH_NAMES, hashString, redisSlot, type HashName } from "./hash.ts";
-import { PART, asCodes, columnsOf, comparatorFor, groupRows, readTimes, readWeights, valueAt, type Comparator, type Times, type Units } from "./keys.ts";
+import { PART, asCodes, columnsOf, comparatorFor, groupRows, readTimes, readWeights, sortedPlaces, valueAt, type Comparator, type Times, type Units } from "./keys.ts";
 import { HashRing, evenRanges, evenSlots, expectedModuloMove, expectedRingMove, moduloShard, rebalanceSlots, reshardRanges, type Segment } from "./placement.ts";
+import { postgresHash, postgresPartition, postgresType } from "./postgres.ts";
 import type { Query } from "./queries.ts";
 import { getColumn, type Column, type LoadInfo, type Table } from "./table.ts";
 
-export type StrategyName = "modulo" | "ring" | "range" | "compound" | "redis-cluster";
+export type StrategyName = "modulo" | "ring" | "range" | "compound" | "redis-cluster" | "postgres-hash";
 /** The strategies that run when none are named. */
 export const STRATEGIES: readonly StrategyName[] = ["modulo", "ring", "range", "compound"];
 /** Strategies that follow one product's published rule. They run only when asked for. */
-export const PRESETS: readonly StrategyName[] = ["redis-cluster"];
+export const PRESETS: readonly StrategyName[] = ["redis-cluster", "postgres-hash"];
 export const STRATEGY_LABELS: Record<StrategyName, string> = {
   modulo: "Hash modulo N",
   ring: "Consistent hashing",
   range: "Range",
   compound: "Compound key",
   "redis-cluster": "Redis Cluster slots",
+  "postgres-hash": "PostgreSQL hash partitions",
 };
 
 export type TimeUnit = "hour" | "day" | "month";
@@ -167,7 +169,7 @@ export interface Report {
   notes: string[];
 }
 
-export const VERSION = "0.2.0";
+export const VERSION = "0.3.0";
 
 const DEFAULTS = {
   hash: "murmur3" as HashName,
@@ -195,6 +197,7 @@ interface Placement {
 
 export function analyze(table: Table, input: Config): Report {
   const config = { ...DEFAULTS, ...input };
+  if (table.rows === 0) throw new Error("There are no rows to analyse.");
   const checkKey = (key: readonly string[]) => {
     if (key.length === 0) throw new Error("Pick at least one key column.");
     if (new Set(key).size !== key.length) throw new Error("A key column is listed twice.");
@@ -209,6 +212,8 @@ export function analyze(table: Table, input: Config): Report {
   if (config.compound.kind === "time" && !["hour", "day", "month"].includes(config.compound.unit)) throw new Error("The time bucket must be hour, day or month.");
   const strategies = config.strategies ?? STRATEGIES;
   const wrong = strategies.find((s) => !STRATEGIES.includes(s) && !PRESETS.includes(s));
+  if (strategies.length === 0) throw new Error("Pick at least one strategy.");
+  if (new Set(strategies).size !== strategies.length) throw new Error("A strategy is listed twice.");
   if (wrong) throw new Error(`Unknown strategy "${wrong}". Use ${[...STRATEGIES, ...PRESETS].join(", ")}.`);
   const others = config.compareKeys ?? [];
   if (others.length > MAX_COMPARE_KEYS) throw new Error(`Compare at most ${MAX_COMPARE_KEYS} other keys in one run.`);
@@ -243,11 +248,15 @@ export function analyze(table: Table, input: Config): Report {
   if (strategies.includes("redis-cluster")) {
     notes.push("Redis Cluster slots: the slot of each key follows the published rule (CRC16 of the key, mod 16384, with hash tags), and key columns are joined with a colon. Which node holds a slot is set by whoever runs the cluster. Here the slots are split evenly across the nodes, so node numbers may differ from a real cluster.");
   }
+  if (strategies.includes("postgres-hash")) {
+    const types = [...new Set([config.key, ...others].flat())].map((name) => `${name} as ${postgresType(getColumn(table, name))}`);
+    notes.push(`PostgreSQL hash partitions: each shard is one partition of a table made with PARTITION BY HASH, where every partition has the same modulus. The hash depends on the column type. This run read ${types.join(", ")}; smallint and integer give the same result as bigint. If a column has another type in your table, the partition numbers will differ.`);
+  }
   if (others.length && config.range.mode === "custom" && strategies.includes("range")) {
     notes.push("The split points you gave belong to the first key. The other keys use split points that divide this sample evenly.");
   }
   if (counts) {
-    notes.push("The shard count sweep starts from the current shard count each time. For range, that means splitting or merging the ranges you have now, not drawing fresh ones.");
+    notes.push("The shard count sweep starts from the shards in use now each time. For range, that means splitting or merging the ranges you have now, not drawing fresh ones.");
   }
 
   const runKey = (key: readonly string[], range: RangeSplits): StrategyResult[] => {
@@ -257,6 +266,7 @@ export function analyze(table: Table, input: Config): Report {
       if (strategy === "compound") placement = placeCompound(table, keyColumns, config.compound, config.shards, config.hash);
       else if (strategy === "range") placement = placeRange(table, keyColumns, range, config.shards, config.time ?? null, times);
       else if (strategy === "redis-cluster") placement = placeRedis(table, keyColumns, config.shards);
+      else if (strategy === "postgres-hash") placement = placePostgres(table, keyColumns, config.shards);
       else placement = placeHash(table, keyColumns, strategy, config.shards, config.hash, config.virtualNodes);
       return measure(table, strategy, placement, load, times, config.windows, config.reshardTo, config.queries ?? [], counts);
     });
@@ -332,12 +342,32 @@ function placeRedis(table: Table, columns: Column[], shards: number): Placement 
   };
 }
 
+/** PostgreSQL hash partitions: the hash of the key, mod the number of partitions. */
+function placePostgres(table: Table, columns: Column[], shards: number): Placement {
+  const units = groupRows(table.rows, columns.map(asCodes));
+  const types = columns.map(postgresType);
+  const hashes = Array.from(units.sampleRow, (row) => postgresHash(columns.map((c) => valueAt(c, row)), types));
+  const place = (n: number) => Int32Array.from(hashes, (h) => postgresPartition(h, n));
+  const names = columns.map((c) => c.name);
+  return {
+    units, shards, shardOf: place(shards),
+    label: (u) => columns.map((c) => show(valueAt(c, units.sampleRow[u]!))).join(" | "),
+    how: `PARTITION BY HASH (${names.join(", ")}), modulus ${shards}`,
+    reshard: (to) => ({ shardOf: place(to), expected: expectedModuloMove(shards, to), method: `Every key is placed again with modulus ${to}.` }),
+    fit: (query) => {
+      const missing = names.filter((n) => !equals(query, n));
+      if (missing.length === 0) return { ...ONE, why: "Every key column has an exact value, so only one partition is read." };
+      return { reach: "all", average: shards, most: shards, why: `No exact value for ${missing.join(", ")}, so no partition can be skipped.` };
+    },
+  };
+}
+
 function placeRange(table: Table, columns: Column[], splits: RangeSplits, wanted: number, timeName: string | null, times: Times | null): Placement {
   const units = groupRows(table.rows, columns.map(asCodes));
-  const compare = columns.map(comparatorFor);
+  const places = columns.map(sortedPlaces);
   const compareRows = (a: number, b: number): number => {
     for (let i = 0; i < columns.length; i++) {
-      const d = compare[i]!(valueAt(columns[i]!, a), valueAt(columns[i]!, b));
+      const d = places[i]![columns[i]!.codes[a]!]! - places[i]![columns[i]!.codes[b]!]!;
       if (d !== 0) return d;
     }
     return 0;
@@ -663,8 +693,10 @@ function describe(r: StrategyResult): void {
   const { good, watch } = r;
   const ratio = r.load.maxToAverage;
   if (r.shards > 1) {
+    // Range does not place keys at random, and a key that is too big is a cause of its own, so chance explains neither.
+    const byChance = r.strategy !== "range" && r.hotKey.level !== "too-big" && ratio <= r.chanceRatio * 1.1;
     if (ratio <= 1.25) good.push(`Load is close to even: the largest shard has ${times2(ratio)} the average.`);
-    else watch.push(`Load is uneven: shard ${r.load.largestShard} has ${times2(ratio)} the average, or ${percent(r.load.largestShare)} of all load.${ratio <= r.chanceRatio * 1.1 ? ` With keys of these sizes, chance alone gives about ${times2(r.chanceRatio)}.` : ""}`);
+    else watch.push(`Load is uneven: shard ${r.load.largestShard} has ${times2(ratio)} the average, or ${percent(r.load.largestShare)} of all load.${byChance ? ` With keys of these sizes, chance alone gives about ${times2(r.chanceRatio)}.` : ""}`);
   }
   if (r.hotKey.level === "too-big") {
     watch.push(`One key alone (${r.biggestKeys[0]!.key}) has ${percent(r.hotKey.topShare)} of the load, more than an average shard. Adding shards cannot get the largest shard below that. ${r.hotKey.usefulShards === 1 ? "No shard count fixes this" : `Going past ${r.hotKey.usefulShards} shards does not help`} unless the key itself is split.`);

@@ -4,19 +4,39 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
-<title>shardscope: test a shard key against your own data</title>
-<meta name="description" content="Load a CSV or JSONL sample and compare hash, consistent hashing, range and compound shard keys. Runs in your browser; nothing is uploaded.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cg fill='%23257de0'%3E%3Crect x='1' y='8' width='3' height='7' rx='1'/%3E%3Crect x='6.5' y='1' width='3' height='14' rx='1' fill='%23f47230'/%3E%3Crect x='12' y='7' width='3' height='8' rx='1'/%3E%3C/g%3E%3C/svg%3E">
+<title>Shard key tester: check balance and hot keys on your data</title>
+<meta name="description" content="Test a shard key on your own CSV. Compare hash, consistent hashing, range and compound keys for balance, hot keys and moved rows, in your browser.">
+<link rel="canonical" href="https://ragnar-lothbrok.github.io/shardscope/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="shardscope">
+<meta property="og:title" content="Shard key tester: check balance and hot keys on your data">
+<meta property="og:description" content="Test a shard key on your own CSV. Compare hash, consistent hashing, range and compound keys for balance, hot keys and moved rows, in your browser.">
+<meta property="og:url" content="https://ragnar-lothbrok.github.io/shardscope/">
+<meta property="og:image" content="https://ragnar-lothbrok.github.io/shardscope/preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Shards drawn as glass jars filled with sand to different levels, with one jar far fuller than the rest">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Shard key tester: check balance and hot keys on your data">
+<meta name="twitter:description" content="Test a shard key on your own CSV. Compare hash, consistent hashing, range and compound keys for balance, hot keys and moved rows, in your browser.">
+<meta name="twitter:image" content="https://ragnar-lothbrok.github.io/shardscope/preview.png">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23fbf6ea'/%3E%3Cg fill='none' stroke='%231f5a66' stroke-width='2'%3E%3Crect x='4' y='6' width='10' height='20' rx='2'/%3E%3Crect x='18' y='6' width='10' height='20' rx='2'/%3E%3C/g%3E%3Cpath d='M5 11h8v14H5z' fill='%23a3391c'/%3E%3Cpath d='M19 20h8v5h-8z' fill='%23b87a24'/%3E%3Cpath d='M2 27h28v3H2z' fill='%235b4431'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="theme.css">
 <link rel="stylesheet" href="style.css">
 <script type="module" src="app.js"></script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "shardscope", "url": "https://ragnar-lothbrok.github.io/shardscope/", "description": "Test a shard key on your own CSV. Compare hash, consistent hashing, range and compound keys for balance, hot keys and moved rows, in your browser.", "applicationCategory": "DeveloperApplication", "operatingSystem": "Any", "browserRequirements": "Requires JavaScript", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "license": "https://opensource.org/license/mit", "softwareVersion": "0.3.0", "image": "https://ragnar-lothbrok.github.io/shardscope/preview.png", "sameAs": "https://github.com/ragnar-lothbrok/shardscope"}</script>
 </head>
 <body>
 <header class="top">
-  <div>
-    <h1>shardscope</h1>
-    <p>Test a shard key against your own data before you commit to it. Files are read in this browser tab and never uploaded.</p>
+  <div class="title">
+    <svg width="52" height="52" viewBox="0 0 32 32" aria-hidden="true"><g fill="none" stroke="var(--glass)" stroke-width="2"><rect x="4" y="5" width="10" height="21" rx="2"/><rect x="18" y="5" width="10" height="21" rx="2"/></g><path d="M5 10h8v15H5z" fill="var(--largest)"/><path d="M19 20h8v5h-8z" fill="var(--bar)"/><path d="M1 27h30v3H1z" fill="var(--shelf)"/></svg>
+    <div>
+      <h1>shardscope: a shard key tester</h1>
+      <p>Weigh a shard key on your own data before you commit to it. Files are read in this browser tab and never uploaded.</p>
+    </div>
   </div>
   <nav>
+    <a class="jump" href="#controls">Open a file or change settings</a>
     <button type="button" id="theme" class="quiet">Dark mode</button>
     <a href="docs/">Docs</a>
     <a href="https://github.com/ragnar-lothbrok/shardscope">Source on GitHub</a>
@@ -26,8 +46,8 @@
   <form id="controls" autocomplete="off">
     <fieldset>
       <legend>Data</legend>
-      <label class="file" id="drop">Open a CSV or JSONL file, or drop one here. Gzip files (.gz) work too.
-        <input type="file" id="file" accept=".csv,.tsv,.txt,.jsonl,.ndjson,.json,.gz">
+      <label class="file" id="drop">Open a CSV or JSON file, or drop one here. Gzip and zip work too.
+        <input type="file" id="file" accept=".csv,.tsv,.txt,.jsonl,.ndjson,.json,.gz,.zip">
       </label>
       <p class="or">or make up a workload</p>
       <label>Workload <select id="workload"></select></label>
@@ -44,10 +64,11 @@
       <label>Add a key column <select id="key-add"></select></label>
     </fieldset>
     <fieldset>
-      <legend>Compare with another key</legend>
-      <div id="other-key" class="chips" role="group" aria-label="Columns of the key to compare with, in order"></div>
-      <label>Add a column <select id="other-key-add"></select></label>
-      <p class="hint">Optional. The second key is run with the same settings and shown next to the first.</p>
+      <legend>Compare with other keys</legend>
+      <div id="other-key"></div>
+      <label><span id="other-key-label">Add a column</span> <select id="other-key-add"></select></label>
+      <button type="button" id="other-key-more" hidden>Add another key</button>
+      <p class="hint">Optional, up to 4. Each key is run with the same settings, and you can switch the charts between them.</p>
     </fieldset>
     <fieldset>
       <legend>Shards</legend>
@@ -91,15 +112,47 @@
         <label id="buckets-row">Buckets <input type="number" id="buckets" min="1" max="1024" value="8"></label>
         <label class="check"><input type="checkbox" id="redis"> Also show Redis Cluster key slots</label>
         <p class="hint">Uses the key value as the Redis key: CRC16 of it, mod 16384, with hash tags.</p>
+        <label class="check"><input type="checkbox" id="postgres"> Also show PostgreSQL hash partitions</label>
+        <p class="hint">One partition per shard, made with PARTITION BY HASH. Column types are read from your data.</p>
       </div>
     </details>
   </form>
   <div id="output">
     <p id="status" role="status">Starting…</p>
     <p id="error" role="alert" hidden></p>
-    <div id="results"></div>
+    <div id="results"><div class="empty"><svg width="200" height="90" viewBox="0 0 200 90" aria-hidden="true"><g transform="translate(4 0)"><path d="M6 6h28M10 6v8q-6 3-6 9v61q0 4 4 4h24q4 0 4-4V23q0-6-6-9V6" fill="none" stroke="var(--glass)" stroke-width="2"/></g><g transform="translate(56 0)"><path d="M6 6h28M10 6v8q-6 3-6 9v61q0 4 4 4h24q4 0 4-4V23q0-6-6-9V6" fill="none" stroke="var(--glass)" stroke-width="2"/></g><g transform="translate(108 0)"><path d="M6 6h28M10 6v8q-6 3-6 9v61q0 4 4 4h24q4 0 4-4V23q0-6-6-9V6" fill="none" stroke="var(--glass)" stroke-width="2"/></g><g transform="translate(160 0)"><path d="M6 6h28M10 6v8q-6 3-6 9v61q0 4 4 4h24q4 0 4-4V23q0-6-6-9V6" fill="none" stroke="var(--glass)" stroke-width="2"/></g></svg><p>The jars are empty. Open a file, or press Generate to fill them with a made-up workload.</p></div></div>
   </div>
 </main>
+<div class="about"><div>
+  <section>
+    <h2>What this shard key tester does</h2>
+    <p>A shard key (also called a partition key) decides which machine each row of a table lives on. A poor one sends most of the work to one shard, and it is hard to change later. shardscope places every row of your sample on a shard and shows how even the result is.</p>
+    <p>It compares four ways to place rows: hash modulo N, consistent hashing, range, and a compound key. It is for engineers who are choosing a shard key, planning to add shards, or reviewing a design.</p>
+    <h2>How to use it</h2>
+    <ol>
+      <li>Open a sample of your table as CSV or JSON, or generate a workload.</li>
+      <li>Pick the key columns and the number of shards.</li>
+      <li>Pick a load column, such as bytes, and a time column if you have one.</li>
+      <li>List your common queries by the columns they filter on.</li>
+      <li>Look at the jars first. Even levels are good. One tall jar is a hot shard.</li>
+    </ol>
+    <p>The <a href="docs/">docs</a> explain each method, the <a href="docs/cli.html">command line version</a> and the <a href="docs/api.html">report format</a>.</p>
+  </section>
+  <section>
+    <h2>Questions people ask</h2>
+    <h3>What makes a good shard key?</h3>
+    <p>It has many distinct values, no single value holds a large share of the load, and your common queries give an exact value for it. If you shard by range, it should also not grow steadily with time, or every new row lands on the last shard.</p>
+    <h3>Will adding shards fix a hot shard?</h3>
+    <p>Only if the shard is hot because many keys share it. If one key holds 30% of the load, the largest shard can never go below 30%, however many shards you add. The fix is to split that key, for example with a compound key.</p>
+    <h3>How much data moves when I add shards?</h3>
+    <p>With hash modulo N, going from 8 to 10 shards moves about 80% of evenly sized keys. Consistent hashing moves about 20%, the share the new shards take. The tool works this out for your own keys too.</p>
+    <h3>Should I use hash or range sharding?</h3>
+    <p>Hashing spreads keys well but makes range queries ask every shard. Range keeps neighbouring keys together but can create a hot spot. The tool shows both on the same data, with your queries.</p>
+    <h3>Will the result match my database exactly?</h3>
+    <p>No. Databases use their own hash functions, chunk sizes and balancers, and a sample may miss a large key. Expect the overall pattern to carry over, not the shard numbers.</p>
+  </section>
+</div></div>
+<footer class="foot">shardscope is free and open source under the MIT licence. It stores nothing and sends nothing. <a href="https://github.com/ragnar-lothbrok/shardscope">Source on GitHub</a></footer>
 <div id="tip" hidden></div>
 <noscript>This page needs JavaScript to read your file and draw the charts.</noscript>
 </body>

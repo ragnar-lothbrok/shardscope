@@ -101,10 +101,25 @@ export class TableBuilder {
     if (info.raggedRows) info.warnings.push(`${info.raggedRows.toLocaleString("en-US")} rows had a different number of fields from the header. Missing fields were treated as blank and extra ones ignored.`);
     return {
       rows: this.#rows,
-      columns: this.#names.map((name, i) => ({ name, dict: this.#dicts[i]!, codes: this.#codes[i]!.subarray(0, this.#rows) })),
+      columns: this.#names.map((name, i) => {
+        const column = { name, dict: this.#dicts[i]!, codes: this.#codes[i]!.subarray(0, this.#rows) };
+        return info.sampled ? dropUnused(column) : column;
+      }),
       info,
     };
   }
+}
+
+/** Sampling replaces rows, which can leave values in the dictionary that no row has any more. */
+function dropUnused({ name, dict, codes }: Column): Column {
+  const next = new Int32Array(dict.length).fill(-1);
+  next[0] = 0;
+  const kept = [""];
+  const moved = codes.map((code) => {
+    if (next[code] === -1) { next[code] = kept.length; kept.push(dict[code]!); }
+    return next[code]!;
+  });
+  return { name, dict: kept, codes: moved };
 }
 
 export function getColumn(table: Table, name: string): Column {

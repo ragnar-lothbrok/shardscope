@@ -64,6 +64,18 @@ export function comparatorFor(column: Column): Comparator {
   };
 }
 
+/** Place of each dictionary entry in sorted order, so rows can be compared by number. Equal values share a place. */
+export function sortedPlaces(column: Column): Int32Array {
+  const compare = comparatorFor(column);
+  const order = Array.from(column.dict, (_, i) => i).sort((a, b) => compare(column.dict[a]!, column.dict[b]!));
+  const places = new Int32Array(order.length);
+  order.forEach((code, i) => {
+    const before = order[i - 1];
+    places[code] = before === undefined ? 0 : places[before]! + (compare(column.dict[before]!, column.dict[code]!) === 0 ? 0 : 1);
+  });
+  return places;
+}
+
 export interface Times { ms: Float64Array; missing: number; min: number; max: number }
 
 export function readTimes(table: Table, name: string): Times {

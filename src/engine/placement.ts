@@ -4,19 +4,34 @@ export function moduloShard(hash: number, shards: number): number {
   return hash % shards;
 }
 
+// A shard's points do not depend on how many shards there are, so a sweep over shard counts can reuse them.
+let known: { hash: HashName; virtualNodes: number; points: Float64Array } | undefined;
+/** Position and owner share one number, so a typed array can sort them together: by position, then by shard. */
+const OWNER = 2 ** 20;
+
+function ringPoints(shards: number, virtualNodes: number, hash: HashName): Float64Array {
+  const size = shards * virtualNodes;
+  const same = known?.hash === hash && known.virtualNodes === virtualNodes ? known.points : new Float64Array(0);
+  if (same.length >= size) return same.slice(0, size);
+  const points = new Float64Array(size);
+  points.set(same);
+  for (let i = same.length; i < size; i++) {
+    const shard = Math.floor(i / virtualNodes);
+    points[i] = hashString(hash, `shard-${shard}#${i % virtualNodes}`) * OWNER + shard;
+  }
+  known = { hash, virtualNodes, points };
+  return points.slice();
+}
+
 /** Consistent hashing ring (Karger et al. 1997) with several points per shard. */
 export class HashRing {
   #positions: Float64Array;
   #owners: Int32Array;
 
   constructor(shards: number, virtualNodes: number, hash: HashName) {
-    const points: [number, number][] = [];
-    for (let s = 0; s < shards; s++) {
-      for (let v = 0; v < virtualNodes; v++) points.push([hashString(hash, `shard-${s}#${v}`), s]);
-    }
-    points.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-    this.#positions = Float64Array.from(points, (p) => p[0]);
-    this.#owners = Int32Array.from(points, (p) => p[1]);
+    const points = ringPoints(shards, virtualNodes, hash).sort();
+    this.#positions = points.map((p) => Math.floor(p / OWNER));
+    this.#owners = Int32Array.from(points, (p) => p % OWNER);
   }
 
   /** The first point at or after the hash owns it, wrapping round at the end. */

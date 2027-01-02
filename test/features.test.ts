@@ -3,12 +3,12 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { gzipSync } from "node:zlib";
+import { crc32, deflateRawSync, gzipSync } from "node:zlib";
 import { main } from "../src/cli/cli.ts";
 import {
   PRESETS, STRATEGIES, analyze, crc16, evenSlots, generateTable, readBytes, rebalanceSlots, redisSlot, sweepCounts, toMarkdown, type Config,
 } from "../src/engine/index.ts";
-import { gunzipIfNeeded, isGzip } from "../src/shared/gunzip.ts";
+import { unpackIfNeeded, isGzip } from "../src/shared/unpack.ts";
 
 const table = generateTable({ workload: "big-tenants", rows: 5000, seed: 1 });
 const bytes = (text: string) => new TextEncoder().encode(text);
@@ -120,8 +120,8 @@ test("gzip input is unpacked, however it is cut into pieces", async () => {
   const text = "tenant,bytes\n" + Array.from({ length: 3000 }, (_, i) => `t${i % 40},${i}`).join("\n") + "\n";
   const packed = gzipSync(text);
   assert.ok(isGzip(packed));
-  for (const size of [1, 7, 4096, packed.length]) assert.equal(await collect(gunzipIfNeeded(pieces(packed, size))), text);
-  const fromGzip = await readBytes(gunzipIfNeeded(pieces(packed, 500)));
+  for (const size of [1, 7, 4096, packed.length]) assert.equal(await collect(unpackIfNeeded(pieces(packed, size))), text);
+  const fromGzip = await readBytes(unpackIfNeeded(pieces(packed, 500)));
   const plain = await readBytes(pieces(bytes(text), 500));
   assert.equal(fromGzip.rows, 3000);
   assert.deepEqual(analyze(fromGzip, { key: ["tenant"], shards: 4 }).results, analyze(plain, { key: ["tenant"], shards: 4 }).results);
@@ -130,16 +130,64 @@ test("gzip input is unpacked, however it is cut into pieces", async () => {
 test("plain input passes through untouched", async () => {
   assert.equal(isGzip(bytes("a,b\n")), false);
   for (const text of ["", "a", "a,b\n1,2\n"]) {
-    for (const size of [1, 3, 100]) assert.equal(await collect(gunzipIfNeeded(pieces(bytes(text), size))), text);
+    for (const size of [1, 3, 100]) assert.equal(await collect(unpackIfNeeded(pieces(bytes(text), size))), text);
   }
 });
 
 test("a damaged gzip file is reported in plain words", async () => {
   const packed = gzipSync("tenant,bytes\n" + "t1,5\n".repeat(5000));
-  await assert.rejects(collect(gunzipIfNeeded(pieces(packed.subarray(0, packed.length - 20), 64))), /could not be unpacked/);
+  await assert.rejects(collect(unpackIfNeeded(pieces(packed.subarray(0, packed.length - 20), 64))), /could not be unpacked/);
   const broken = Uint8Array.from(packed);
   broken.fill(0xff, 12, 40);
-  await assert.rejects(collect(gunzipIfNeeded(pieces(broken, 64))), /could not be unpacked/);
+  await assert.rejects(collect(unpackIfNeeded(pieces(broken, 64))), /could not be unpacked/);
+});
+
+// ---- zip ----
+
+/** A small zip writer. With `later`, sizes come after the data, as tools that stream write them. */
+function zip(files: [name: string, text: string][], { later = false, store = false, flags = 0 } = {}): Uint8Array {
+  const local: Buffer[] = [], list: Buffer[] = [];
+  let at = 0;
+  for (const [name, text] of files) {
+    const data = Buffer.from(text), body = store ? data : deflateRawSync(data), title = Buffer.from(name);
+    const common = Buffer.alloc(26);
+    common.writeUInt16LE(20, 0); common.writeUInt16LE(flags | (later ? 8 : 0), 2); common.writeUInt16LE(store ? 0 : 8, 4);
+    common.writeUInt32LE(crc32(data), 10); common.writeUInt32LE(body.length, 14); common.writeUInt32LE(data.length, 18); common.writeUInt16LE(title.length, 22);
+    const head = Buffer.from(common);
+    if (later) head.fill(0, 10, 22);
+    const tail = Buffer.alloc(later ? 16 : 0);
+    if (later) { tail.writeUInt32LE(0x08074b50, 0); common.copy(tail, 4, 10, 22); }
+    const entry = Buffer.concat([Buffer.from("PK\x03\x04"), head, title, body, tail]);
+    const where = Buffer.alloc(14);
+    where.writeUInt32LE(at, 10);
+    list.push(Buffer.concat([Buffer.from("PK\x01\x02\x14\0"), common, where, title]));
+    local.push(entry);
+    at += entry.length;
+  }
+  const end = Buffer.alloc(22);
+  end.write("PK\x05\x06"); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10);
+  end.writeUInt32LE(Buffer.concat(list).length, 12); end.writeUInt32LE(at, 16);
+  return Buffer.concat([...local, ...list, end]);
+}
+
+test("a zip with one file in it is unpacked", async () => {
+  const text = "tenant,bytes\n" + Array.from({ length: 3000 }, (_, i) => `t${i % 7},${i}\n`).join("");
+  for (const options of [{}, { later: true }, { store: true }]) {
+    for (const size of [1000, 1e6]) assert.equal(await collect(unpackIfNeeded(pieces(zip([["data/", ""], ["data/sample.csv", text], ["__MACOSX/data/._sample.csv", "x"]], options), size))), text);
+  }
+});
+
+test("a zip that cannot be used says why", async () => {
+  const refuse = (packed: Uint8Array, why: RegExp) => assert.rejects(collect(unpackIfNeeded(pieces(packed, 500))), why);
+  const good = zip([["a.csv", "a,b\n1,2\n".repeat(50)]]);
+  await refuse(zip([["a.csv", "a"], ["b.csv", "b"]]), /holds 2 files/);
+  await refuse(zip([]), /no file in it/);
+  await refuse(zip([["[Content_Types].xml", "<x/>"], ["xl/workbook.xml", "<x/>"]]), /Export the sheet as CSV/);
+  await refuse(zip([["a.csv", "a"]], { flags: 1 }), /password/);
+  await refuse(good.slice(0, good.length - 30), /cut short or damaged/);
+  const wrong = Uint8Array.from(zip([["a.csv", "a,b\n1,2\n"]], { store: true }));
+  wrong[30 + 5 + 4]! ^= 1;
+  await refuse(wrong, /cut short or damaged/);
 });
 
 // ---- Redis Cluster slots ----
@@ -184,7 +232,7 @@ test("slots are shared evenly and a change of node count moves as few as it can"
 
 test("the Redis preset runs only when asked, and places keys by slot", () => {
   assert.ok(!STRATEGIES.includes("redis-cluster"));
-  assert.deepEqual(PRESETS, ["redis-cluster"]);
+  assert.ok(PRESETS.includes("redis-cluster"));
   assert.equal(analyze(table, { key: ["tenant_id"], shards: 8 }).results.length, 4);
   const report = analyze(table, { key: ["tenant_id"], shards: 8, reshardTo: 10, strategies: ["redis-cluster"], queries: [{ name: "mine", filters: [{ column: "tenant_id", range: false }] }, { name: "all", filters: [] }] });
   const result = report.results[0]!;

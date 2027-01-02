@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 380" width="1060" height="380" role="img" font-family="Helvetica, Arial, sans-serif" fill="#2a2119">
+<title>What happens to your rows</title>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#2a2119"/></marker></defs>
+<rect width="1060" height="380" fill="#fbf6ea"/>
+<rect x="440" y="20" width="210" height="340" rx="10" fill="none" stroke="#8a7b68" stroke-dasharray="6 4"/>
+<text x="452" y="42" font-size="14" font-weight="bold">Place each distinct key</text>
+<rect x="690" y="20" width="190" height="340" rx="10" fill="none" stroke="#8a7b68" stroke-dasharray="6 4"/>
+<text x="702" y="42" font-size="14" font-weight="bold">Measure each strategy</text>
+<polyline points="180,140 220,140" fill="none" stroke="#2a2119" stroke-width="1.5" marker-end="url(#arrow)"/>
+<polyline points="180,250 220,250" fill="none" stroke="#2a2119" stroke-width="1.5" marker-end="url(#arrow)"/>
+<polyline points="400,195 440,195" fill="none" stroke="#2a2119" stroke-width="1.5" marker-end="url(#arrow)"/>
+<polyline points="650,195 690,195" fill="none" stroke="#2a2119" stroke-width="1.5" marker-end="url(#arrow)"/>
+<polyline points="880,195 920,195" fill="none" stroke="#2a2119" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="20" y="110" width="160" height="60" rx="8" fill="#f1e9da" stroke="#8a7b68"/>
+<text x="100" y="136" font-size="13" text-anchor="middle" font-weight="bold">Your file</text>
+<text x="100" y="154" font-size="13" text-anchor="middle">CSV, JSON, .gz, .zip</text>
+<rect x="20" y="220" width="160" height="60" rx="8" fill="#f1e9da" stroke="#8a7b68"/>
+<text x="100" y="246" font-size="13" text-anchor="middle" font-weight="bold">Made-up workload</text>
+<text x="100" y="264" font-size="13" text-anchor="middle">from a seed</text>
+<rect x="220" y="130" width="180" height="130" rx="8" fill="#f3e0bd" stroke="#b87a24"/>
+<text x="310" y="173" font-size="13" text-anchor="middle" font-weight="bold">Table in memory</text>
+<text x="310" y="191" font-size="13" text-anchor="middle">one list per column,</text>
+<text x="310" y="209" font-size="13" text-anchor="middle">random sample above</text>
+<text x="310" y="227" font-size="13" text-anchor="middle">500,000 rows</text>
+<rect x="460" y="60" width="170" height="46" rx="8" fill="#d9e6e6" stroke="#1f5a66"/>
+<text x="545" y="88" font-size="13" text-anchor="middle" font-weight="bold">Hash modulo N</text>
+<rect x="460" y="118" width="170" height="46" rx="8" fill="#d9e6e6" stroke="#1f5a66"/>
+<text x="545" y="146" font-size="13" text-anchor="middle" font-weight="bold">Consistent hashing</text>
+<rect x="460" y="176" width="170" height="46" rx="8" fill="#d9e6e6" stroke="#1f5a66"/>
+<text x="545" y="204" font-size="13" text-anchor="middle" font-weight="bold">Range</text>
+<rect x="460" y="234" width="170" height="46" rx="8" fill="#d9e6e6" stroke="#1f5a66"/>
+<text x="545" y="262" font-size="13" text-anchor="middle" font-weight="bold">Compound key</text>
+<rect x="460" y="292" width="170" height="50" rx="8" fill="#fffdf7" stroke="#8a7b68"/>
+<text x="545" y="313" font-size="13" text-anchor="middle" font-weight="bold">Database presets</text>
+<text x="545" y="331" font-size="13" text-anchor="middle">only if asked</text>
+<rect x="710" y="60" width="150" height="40" rx="8" fill="#f3e0bd" stroke="#b87a24"/>
+<text x="785" y="85" font-size="13" text-anchor="middle" font-weight="bold">Rows and load</text>
+<rect x="710" y="108" width="150" height="40" rx="8" fill="#f3e0bd" stroke="#b87a24"/>
+<text x="785" y="133" font-size="13" text-anchor="middle" font-weight="bold">Biggest keys</text>
+<rect x="710" y="156" width="150" height="40" rx="8" fill="#f3e0bd" stroke="#b87a24"/>
+<text x="785" y="181" font-size="13" text-anchor="middle" font-weight="bold">Hot shard over time</text>
+<rect x="710" y="204" width="150" height="40" rx="8" fill="#f3e0bd" stroke="#b87a24"/>
+<text x="785" y="229" font-size="13" text-anchor="middle" font-weight="bold">Rows that move</text>
+<rect x="710" y="252" width="150" height="40" rx="8" fill="#f3e0bd" stroke="#b87a24"/>
+<text x="785" y="277" font-size="13" text-anchor="middle" font-weight="bold">Other shard counts</text>
+<rect x="710" y="300" width="150" height="40" rx="8" fill="#f3e0bd" stroke="#b87a24"/>
+<text x="785" y="325" font-size="13" text-anchor="middle" font-weight="bold">Query fit</text>
+<rect x="920" y="130" width="120" height="130" rx="8" fill="#f4d6ca" stroke="#a3391c"/>
+<text x="980" y="173" font-size="13" text-anchor="middle" font-weight="bold">Report</text>
+<text x="980" y="191" font-size="13" text-anchor="middle">page,</text>
+<text x="980" y="209" font-size="13" text-anchor="middle">Markdown</text>
+<text x="980" y="227" font-size="13" text-anchor="middle">or JSON</text>
+</svg>

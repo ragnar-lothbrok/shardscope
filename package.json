@@ -1,7 +1,7 @@
 {
   "name": "shardscope",
-  "version": "0.2.0",
-  "description": "Test shard key choices against your own data: balance, hot keys, resharding cost and query fit.",
+  "version": "0.3.0",
+  "description": "Shard key tester: check a shard or partition key against your own data for balance, hot shards, resharding cost and query fit.",
   "license": "MIT",
   "author": "Raghunandan Gupta",
   "repository": {
@@ -12,9 +12,15 @@
   "keywords": [
     "sharding",
     "shard-key",
+    "partition-key",
     "partitioning",
     "consistent-hashing",
-    "database"
+    "hot-shard",
+    "resharding",
+    "database",
+    "distributed-systems",
+    "redis-cluster",
+    "cli"
   ],
   "type": "module",
   "engines": {
@@ -33,7 +39,10 @@
     "prepare": "node scripts/build.mjs",
     "typecheck": "tsc",
     "test": "node --test \"test/*.test.ts\"",
-    "dev": "node scripts/build.mjs --serve"
+    "test:browser": "node --test \"test/browser/*.test.ts\"",
+    "dev": "node scripts/build.mjs --serve",
+    "diagrams": "node scripts/diagrams.mjs",
+    "screenshots": "node test/browser/screenshots.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

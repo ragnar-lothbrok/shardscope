@@ -4,6 +4,7 @@ export * from "./table.ts";
 export * from "./parse.ts";
 export * from "./generate.ts";
 export * from "./placement.ts";
+export * from "./postgres.ts";
 export * from "./queries.ts";
 export * from "./analyze.ts";
 export * from "./report.ts";

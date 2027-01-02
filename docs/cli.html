@@ -3,13 +3,31 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Command line · shardscope docs</title>
+<title>Shard key analysis on the command line: shardscope</title>
+<meta name="description" content="Every shardscope command and option: analyse a CSV, JSON, gzip or zip file, compare shard keys, try many shard counts, and export the report.">
+<link rel="canonical" href="https://ragnar-lothbrok.github.io/shardscope/docs/cli.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="shardscope">
+<meta property="og:title" content="Shard key analysis on the command line: shardscope">
+<meta property="og:description" content="Every shardscope command and option: analyse a CSV, JSON, gzip or zip file, compare shard keys, try many shard counts, and export the report.">
+<meta property="og:url" content="https://ragnar-lothbrok.github.io/shardscope/docs/cli.html">
+<meta property="og:image" content="https://ragnar-lothbrok.github.io/shardscope/preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Shards drawn as glass jars filled with sand to different levels, with one jar far fuller than the rest">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Shard key analysis on the command line: shardscope">
+<meta name="twitter:description" content="Every shardscope command and option: analyse a CSV, JSON, gzip or zip file, compare shard keys, try many shard counts, and export the report.">
+<meta name="twitter:image" content="https://ragnar-lothbrok.github.io/shardscope/preview.png">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23fbf6ea'/%3E%3Cg fill='none' stroke='%231f5a66' stroke-width='2'%3E%3Crect x='4' y='6' width='10' height='20' rx='2'/%3E%3Crect x='18' y='6' width='10' height='20' rx='2'/%3E%3C/g%3E%3Cpath d='M5 11h8v14H5z' fill='%23a3391c'/%3E%3Cpath d='M19 20h8v5h-8z' fill='%23b87a24'/%3E%3Cpath d='M2 27h28v3H2z' fill='%235b4431'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../theme.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
-  <a class="brand" href="index.html">shardscope docs</a>
+  <a class="brand" href="index.html"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><g fill="none" stroke="var(--glass)" stroke-width="2"><rect x="4" y="5" width="10" height="21" rx="2"/><rect x="18" y="5" width="10" height="21" rx="2"/></g><path d="M5 10h8v15H5z" fill="var(--largest)"/><path d="M19 20h8v5h-8z" fill="var(--bar)"/><path d="M1 27h30v3H1z" fill="var(--shelf)"/></svg>shardscope docs</a>
   <nav aria-label="Docs pages"><a href="index.html">Overview</a><a href="cli.html" aria-current="page">Command line</a><a href="api.html">Engine and report format</a></nav>
+  <label class="switch"><input type="checkbox" id="other-theme"> Switch light and dark</label>
   <nav aria-label="Elsewhere"><a href="../">Open the tool</a><a href="https://github.com/ragnar-lothbrok/shardscope">Source</a></nav>
 </header>
 <main>
@@ -17,7 +35,9 @@
 <p class="lead">The same engine as the page, for files on disk or piped input.</p>
 
 <h2>Install</h2>
-<p>You need Node.js 22.18 or later. shardscope is not on the npm registry, so build it from the source:</p>
+<p>You need Node.js 22.18 or later. Run it straight from GitHub; npm fetches the source and builds it:</p>
+<pre>npx github:ragnar-lothbrok/shardscope --help</pre>
+<p>shardscope is not on the npm registry, so <code>npx shardscope</code> does not work. To keep a copy, build it from the source:</p>
 <pre>git clone https://github.com/ragnar-lothbrok/shardscope.git
 cd shardscope
 npm install</pre>
@@ -25,7 +45,7 @@ npm install</pre>
 
 <h2>Commands</h2>
 <div class="scroll"><table><thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>columns &lt;file&gt;</code></td><td>Lists each column with its type, number of distinct values and most common value. A quick way to spot candidate keys.</td></tr><tr><td><code>analyze &lt;file&gt; --key ...</code></td><td>Places every row under each strategy and prints the report.</td></tr><tr><td><code>generate</code></td><td>Writes a made-up workload, for trying the tool without real data.</td></tr><tr><td><code>--help</code>, <code>-h</code></td><td>Prints the option list.</td></tr><tr><td><code>--version</code>, <code>-v</code></td><td>Prints the version.</td></tr></tbody></table></div>
-<p><code>&lt;file&gt;</code> is a CSV or JSONL file, or <code>-</code> to read standard input. A gzip file such as <code>sample.csv.gz</code> is unpacked as it is read.</p>
+<p><code>&lt;file&gt;</code> is a CSV, JSONL or JSON array file, or <code>-</code> to read standard input. Gzip files, and zip files that hold one file, are unpacked as they are read.</p>
 
 <h2>A first run</h2>
 <pre>node dist/cli.js generate --workload big-tenants --rows 20000 --seed 1 --out sample.csv
@@ -38,7 +58,7 @@ node dist/cli.js analyze sample.csv --key tenant_id --shards 8 --reshard 10 \
 <div class="scroll"><table><thead><tr><th scope="col">Strategy</th><th scope="col">Rows, largest / average</th><th scope="col">Load, largest / average</th><th scope="col">Biggest key</th><th scope="col">Busiest shard per time window</th><th scope="col">Rows moved on resharding</th></tr></thead><tbody><tr><td>Hash modulo N</td><td>4.06x</td><td>4.05x</td><td>28.9% (too big)</td><td>4.05x the average</td><td>82.7% (8 to 10)</td></tr><tr><td>Consistent hashing</td><td>4.09x</td><td>4.07x</td><td>28.9% (too big)</td><td>4.07x the average</td><td>24.3% (8 to 10)</td></tr><tr><td>Range</td><td>2.41x</td><td>2.32x</td><td>28.9% (too big)</td><td>2.32x the average</td><td>9.2% (8 to 10)</td></tr><tr><td>Compound key</td><td>1.55x</td><td>1.54x</td><td>2.2%</td><td>1.67x the average</td><td>78.5% (8 to 10)</td></tr></tbody></table></div>
 
 <h2>Options for analyze</h2>
-<div class="scroll"><table><thead><tr><th scope="col">Option</th><th scope="col">Meaning</th><th scope="col">Default</th></tr></thead><tbody><tr><td><code>--key a,b</code></td><td>Key columns, in order. Required.</td><td></td></tr><tr><td><code>--shards N</code></td><td>Shard count, 1 to 1024.</td><td>8</td></tr><tr><td><code>--reshard M</code></td><td>Also work out a move from N to M shards.</td><td>not set</td></tr><tr><td><code>--compare-key a,b</code></td><td>Another candidate key, run with the same settings and shown in a "Keys side by side" table. Repeat the option for more, up to 4.</td><td>not set</td></tr><tr><td><code>--sweep FROM:TO</code></td><td>Also work out the largest shard and the rows moved at each shard count from FROM to TO, starting from <code>--shards</code> each time. A range wider than 64 counts is sampled at even steps.</td><td>not set</td></tr><tr><td><code>--weight COLUMN</code></td><td>A numeric column to add up as load.</td><td>count rows</td></tr><tr><td><code>--time COLUMN</code></td><td>A time column, to show load over time. ISO dates or Unix time.</td><td>not set</td></tr><tr><td><code>--windows N</code></td><td>Number of time windows, 1 to 200.</td><td>24</td></tr><tr><td><code>--strategies LIST</code></td><td>Any of modulo, ring, range and compound, which all run by default, and redis-cluster, which runs only when named here.</td><td>the first four</td></tr><tr><td><code>--hash NAME</code></td><td>murmur3 or fnv1a.</td><td>murmur3</td></tr><tr><td><code>--vnodes N</code></td><td>Virtual nodes per shard for consistent hashing, 1 to 1024.</td><td>128</td></tr><tr><td><code>--splits a,b,c</code></td><td>Range split points on the first key column: the lower bounds of the second shard, third shard and so on. The shard count for range becomes the number of points plus one.</td><td>divide the sample evenly</td></tr><tr><td><code>--splits-from-oldest PCT</code></td><td>Choose range split points from the oldest PCT% of rows, then leave them alone while the rest arrives. Needs --time.</td><td>not set</td></tr><tr><td><code>--bucket COLUMN:N</code></td><td>Compound key: hash COLUMN into N buckets. Write :N with no column to use the row number.</td><td>:8</td></tr><tr><td><code>--time-bucket COLUMN:UNIT</code></td><td>Compound key: the hour, day or month of COLUMN.</td><td>not set</td></tr><tr><td><code>--query &quot;name: a, b&quot;</code></td><td>A query and the columns it filters on. Repeat for more. Write &quot;created_at (range)&quot; for a range filter.</td><td>none</td></tr><tr><td><code>--format md|json</code></td><td>Output format.</td><td>md</td></tr><tr><td><code>--out FILE</code></td><td>Write to a file.</td><td>standard output</td></tr><tr><td><code>--max-rows N</code></td><td>Keep a random sample above this many rows.</td><td>500000</td></tr><tr><td><code>--seed N</code></td><td>Seed for that sample.</td><td>1</td></tr></tbody></table></div>
+<div class="scroll"><table><thead><tr><th scope="col">Option</th><th scope="col">Meaning</th><th scope="col">Default</th></tr></thead><tbody><tr><td><code>--key a,b</code></td><td>Key columns, in order. Required.</td><td></td></tr><tr><td><code>--shards N</code></td><td>Shard count, 1 to 1024.</td><td>8</td></tr><tr><td><code>--reshard M</code></td><td>Also work out a move from N to M shards.</td><td>not set</td></tr><tr><td><code>--compare-key a,b</code></td><td>Another candidate key, run with the same settings and shown in a "Keys side by side" table. Repeat the option for more, up to 4.</td><td>not set</td></tr><tr><td><code>--sweep FROM:TO</code></td><td>Also work out the largest shard and the rows moved at each shard count from FROM to TO, starting from <code>--shards</code> each time. A range wider than 64 counts is sampled at even steps.</td><td>not set</td></tr><tr><td><code>--weight COLUMN</code></td><td>A numeric column to add up as load.</td><td>count rows</td></tr><tr><td><code>--time COLUMN</code></td><td>A time column, to show load over time. ISO dates or Unix time.</td><td>not set</td></tr><tr><td><code>--windows N</code></td><td>Number of time windows, 1 to 200.</td><td>24</td></tr><tr><td><code>--strategies LIST</code></td><td>Any of modulo, ring, range and compound, which all run by default, and redis-cluster and postgres-hash, which run only when named here.</td><td>the first four</td></tr><tr><td><code>--hash NAME</code></td><td>murmur3 or fnv1a.</td><td>murmur3</td></tr><tr><td><code>--vnodes N</code></td><td>Virtual nodes per shard for consistent hashing, 1 to 1024.</td><td>128</td></tr><tr><td><code>--splits a,b,c</code></td><td>Range split points on the first key column: the lower bounds of the second shard, third shard and so on. The shard count for range becomes the number of points plus one.</td><td>divide the sample evenly</td></tr><tr><td><code>--splits-from-oldest PCT</code></td><td>Choose range split points from the oldest PCT% of rows, then leave them alone while the rest arrives. Needs --time.</td><td>not set</td></tr><tr><td><code>--bucket COLUMN:N</code></td><td>Compound key: hash COLUMN into N buckets. Write :N with no column to use the row number.</td><td>:8</td></tr><tr><td><code>--time-bucket COLUMN:UNIT</code></td><td>Compound key: the hour, day or month of COLUMN.</td><td>not set</td></tr><tr><td><code>--query &quot;name: a, b&quot;</code></td><td>A query and the columns it filters on. Repeat for more. Write &quot;created_at (range)&quot; for a range filter.</td><td>none</td></tr><tr><td><code>--format md|json</code></td><td>Output format.</td><td>md</td></tr><tr><td><code>--out FILE</code></td><td>Write to a file.</td><td>standard output</td></tr><tr><td><code>--max-rows N</code></td><td>Keep a random sample above this many rows.</td><td>500000</td></tr><tr><td><code>--seed N</code></td><td>Seed for that sample.</td><td>1</td></tr></tbody></table></div>
 
 <h2>Comparing keys and shard counts</h2>
 <pre>node dist/cli.js analyze sample.csv --key tenant_id --shards 8 --reshard 10 \
@@ -54,6 +74,15 @@ node dist/cli.js analyze sample.csv --key tenant_id --shards 8 --reshard 10 \
 <li>When the node count changes, the tool moves as few slots as it can. A real rebalance may move different slots.</li>
 </ul>
 
+<h2 id="postgres">PostgreSQL hash partitions</h2>
+<pre>node dist/cli.js analyze sample.csv --key tenant_id --shards 8 --strategies modulo,postgres-hash</pre>
+<p>The postgres-hash strategy puts each key in the partition PostgreSQL would pick for a table made with <code>PARTITION BY HASH</code>, where the shard count is the modulus of every partition. It is tested against answers from PostgreSQL 18.3. Three things to know:</p>
+<ul>
+<li>The hash depends on the column type, and a file does not say what the type is. Whole numbers are read as bigint (integer and smallint give the same result), UUIDs as uuid, and everything else as text. The report says which it used. If your column has another type, the partition numbers will differ.</li>
+<li>Blank values count as NULL.</li>
+<li>PostgreSQL skips partitions only when a query gives an exact value for every key column, and the query table follows that.</li>
+</ul>
+
 <h2>Options for generate</h2>
 <div class="scroll"><table><thead><tr><th scope="col">Option</th><th scope="col">Meaning</th><th scope="col">Default</th></tr></thead><tbody><tr><td><code>--workload NAME</code></td><td>even, big-tenants, time-ids or seasonal.</td><td>even</td></tr><tr><td><code>--rows N</code></td><td>How many rows to make.</td><td>10000</td></tr><tr><td><code>--seed N</code></td><td>Seed. The same seed gives the same rows.</td><td>1</td></tr><tr><td><code>--format csv|jsonl</code></td><td>Output format.</td><td>csv</td></tr><tr><td><code>--out FILE</code></td><td>Write to a file.</td><td>standard output</td></tr></tbody></table></div>
 <p>The generated columns are <code>id</code>, <code>tenant_id</code>, <code>user_id</code>, <code>region</code>, <code>created_at</code> and <code>bytes</code>.</p>
@@ -62,8 +91,10 @@ node dist/cli.js analyze sample.csv --key tenant_id --shards 8 --reshard 10 \
 <h2>Input formats</h2>
 <ul>
 <li><strong>CSV</strong>: a header line, then rows. Quoted fields may contain commas, doubled quotes and line breaks. Comma, tab, semicolon and pipe delimiters are detected from the header.</li>
-<li><strong>JSONL</strong>: one JSON object per line. Nested values are kept as JSON text. A file that is one large JSON array is not accepted.</li>
-<li><strong>Gzip</strong>: a file that starts with the gzip signature is unpacked first, whatever its name, and then read as CSV or JSONL. This also works on standard input. Other kinds of compressed file, such as zip, are not read.</li>
+<li><strong>JSONL</strong>: one JSON object per line. Nested values are kept as JSON text.</li>
+<li><strong>JSON array</strong>: one array of objects, on one line or many. It is read a piece at a time, so a large one is fine.</li>
+<li><strong>Gzip</strong>: a file that starts with the gzip signature is unpacked first, whatever its name, and then read as usual. This also works on standard input.</li>
+<li><strong>Zip</strong>: a zip that holds one file is unpacked the same way. One with several files, a password or an Excel file inside is refused with a reason.</li>
 <li>The format is detected from the first character. Lines that cannot be read are counted and reported, not silently dropped.</li>
 </ul>
 

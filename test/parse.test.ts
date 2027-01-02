@@ -45,8 +45,30 @@ test("JSONL handles late columns, nesting and bad lines", () => {
   assert.equal(table.info.badRows, 2);
 });
 
-test("a JSON array and an empty file give a clear error", () => {
-  assert.throws(() => parseText('[{"a":1}]'), /JSON array/);
+test("a JSON array is read like JSONL, however it is cut", () => {
+  const rows = [{ id: 1, name: 'a 6" pipe, ] and } \\ value' }, { id: 2, name: "two\nlines", tags: ["x", { y: 1 }] }, { id: 3, late: true }];
+  const expected = parseText(rows.map((r) => JSON.stringify(r)).join("\n"));
+  for (const text of [JSON.stringify(rows), ` \n${JSON.stringify(rows, null, 2)}\n`]) {
+    for (const size of [1, 7, text.length]) {
+      const reader = new TableReader();
+      for (let i = 0; i < text.length; i += size) reader.write(text.slice(i, i + size));
+      const table = reader.finish();
+      assert.deepEqual(table, expected);
+    }
+  }
+});
+
+test("a JSON array that is cut short, has odd items or is followed by more text is reported", () => {
+  const cut = parseText('[{"a":1},{"a":2},{"a":');
+  assert.equal(cut.rows, 2);
+  assert.match(cut.info.warnings.join(), /before the JSON array is closed/);
+  const odd = parseText('[{"a":1},5,null,{"a":2}]{"a":3}');
+  assert.deepEqual([odd.rows, odd.info.badRows], [2, 2]);
+  assert.match(odd.info.warnings.join(), /more text after the JSON array/);
+  assert.throws(() => parseText("[]"), /No data rows/);
+});
+
+test("an empty file gives a clear error", () => {
   assert.throws(() => parseText(""), /No data rows/);
   assert.throws(() => parseText("a,b\n"), /No data rows/);
 });

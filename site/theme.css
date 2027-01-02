@@ -1,0 +1,35 @@
+/* The shardscope theme, shared by the tool and the docs: a weighing room. Stone and paper, sand, glass and ink. */
+:root {
+  color-scheme: light dark;
+  /* colour: light value first, dark value second */
+  --page: light-dark(#ece3d2, #14191b);
+  --surface: light-dark(#fbf6ea, #1d2527);
+  --well: light-dark(#fffdf7, #12181a);
+  --line: light-dark(#d5c8b0, #344043);
+  --field: light-dark(#8a7b68, #7c8b8e);
+  --text: light-dark(#2a2119, #f2e8d5);
+  --muted: light-dark(#65584a, #b5aa97);
+  --link: light-dark(#1f5a66, #86c5d1);
+  --on-link: light-dark(#fbf6ea, #14191b);
+  --bar: light-dark(#b87a24, #dba650);
+  --largest: light-dark(#a3391c, #ec7447);
+  --glass: light-dark(#5f7f86, #7fa0a8);
+  --shelf: light-dark(#5b4431, #8a6a4a);
+  --good: light-dark(#3f6212, #a9cf6b);
+  --watch: light-dark(#8a3b12, #f0a070);
+  --bad: light-dark(#9b1c1c, #ffa39a);
+  --bad-bg: light-dark(#f6ddd3, #3b1f1b);
+  /* type */
+  --display: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --body: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* spacing, radius, motion */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 40px; --s7: 64px;
+  --radius: 3px;
+  --pour: 420ms cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+* { box-sizing: border-box; }
+:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }

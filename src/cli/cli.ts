@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { createReadStream, realpathSync } from "node:fs";
-import { gunzipIfNeeded } from "../shared/gunzip.ts";
+import { unpackIfNeeded } from "../shared/unpack.ts";
 import { writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import {
@@ -16,8 +16,8 @@ export const HELP = `shardscope ${VERSION}
 
   shardscope --help | --version
 
-<file> is a CSV or JSONL file, or - to read standard input. A gzip file
-(such as sample.csv.gz) is unpacked as it is read.
+<file> is a CSV, JSONL or JSON array file, or - to read standard input. Gzip
+files, and zip files that hold one file, are unpacked as they are read.
 
 Analyze options
   --key a,b                 key columns, in order (required)
@@ -72,10 +72,23 @@ function pair(text: string, name: string): [string, string] {
   return [text.slice(0, at), text.slice(at + 1)];
 }
 
+const FILE_PROBLEMS: Record<string, string> = {
+  ENOENT: "There is no such file or folder", EACCES: "No permission to open", EISDIR: "This is a folder, not a file",
+};
+
+/** File errors in words; everything else already has a message written for the reader. */
+export function plainMessage(error: NodeJS.ErrnoException): string {
+  const problem = error.code && FILE_PROBLEMS[error.code];
+  return problem ? `${problem}${error.path ? `: ${error.path}` : "."}` : error.message;
+}
+
 const quote = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v);
 
 export async function main(args: string[], write: (text: string) => void = (t) => { process.stdout.write(t); }): Promise<void> {
   const { values: o, positionals } = parseArgs({ args, options: OPTIONS, allowPositionals: true });
+  for (const [name, value] of Object.entries(o)) {
+    if ([value].flat().some((v) => typeof v === "string" && !v.trim())) throw new Error(`--${name} needs a value.`);
+  }
   const [command, file, ...extra] = positionals;
   if (o.version) return write(`${VERSION}\n`);
   if (o.help || !command) return write(HELP);
@@ -88,8 +101,10 @@ export async function main(args: string[], write: (text: string) => void = (t) =
     if (!WORKLOADS.some((w) => w.name === workload)) throw new Error(`Unknown workload "${workload}". Use ${WORKLOADS.map((w) => w.name).join(", ")}.`);
     const format = o.format ?? "csv";
     if (format !== "csv" && format !== "jsonl") throw new Error("--format must be csv or jsonl for generate.");
+    const rows = count(o.rows, "rows", 10_000);
+    if (rows < 1) throw new Error("--rows must be at least 1.");
     const lines: string[] = format === "csv" ? [GENERATED_COLUMNS.join(",")] : [];
-    for (const row of generateRows({ workload, rows: count(o.rows, "rows", 10_000), seed })) {
+    for (const row of generateRows({ workload, rows, seed })) {
       lines.push(format === "csv" ? row.map(quote).join(",") : JSON.stringify(Object.fromEntries(GENERATED_COLUMNS.map((c, i) => [c, row[i]]))));
     }
     return emit(lines.join("\n") + "\n");
@@ -98,7 +113,7 @@ export async function main(args: string[], write: (text: string) => void = (t) =
   if (!file) throw new Error("Give a file name, or - for standard input.");
   const maxRows = count(o["max-rows"], "max-rows", 500_000);
   if (maxRows < 1) throw new Error("--max-rows must be at least 1.");
-  const table = await readBytes(gunzipIfNeeded(file === "-" ? process.stdin : createReadStream(file)), { maxRows, seed });
+  const table = await readBytes(unpackIfNeeded(file === "-" ? process.stdin : createReadStream(file)), { maxRows, seed });
 
   if (command === "columns") {
     const rows = profileColumns(table).map((c) => `${c.name}\t${c.kind}\t${c.distinct}\t${(c.topShare * 100).toFixed(1)}%\t${c.topValue || "(blank)"}`);
@@ -142,7 +157,7 @@ export async function main(args: string[], write: (text: string) => void = (t) =
 if (process.argv[1] && import.meta.filename === realpathSync(process.argv[1])) {
   process.stdout.on("error", (e: NodeJS.ErrnoException) => { if (e.code === "EPIPE") process.exit(0); throw e; });
   main(process.argv.slice(2)).catch((error: Error) => {
-    process.stderr.write(`shardscope: ${error.message}\n`);
+    process.stderr.write(`shardscope: ${plainMessage(error)}\n`);
     process.exitCode = 1;
   });
 }

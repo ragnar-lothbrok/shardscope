@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 610" width="1060" height="610" role="img" font-family="Helvetica, Arial, sans-serif" fill="#2a2119">
+<title>Architecture of shardscope</title>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#2a2119"/></marker></defs>
+<rect width="1060" height="610" fill="#fbf6ea"/>
+<rect x="20" y="20" width="490" height="420" rx="10" fill="none" stroke="#8a7b68" stroke-dasharray="6 4"/>
+<text x="32" y="42" font-size="14" font-weight="bold">Your browser tab: your data never leaves it</text>
+<rect x="550" y="20" width="490" height="420" rx="10" fill="none" stroke="#8a7b68" stroke-dasharray="6 4"/>
+<text x="562" y="42" font-size="14" font-weight="bold">Your machine: command line and module</text>
+<rect x="20" y="480" width="1020" height="110" rx="10" fill="none" stroke="#8a7b68" stroke-dasharray="6 4"/>
+<text x="32" y="502" font-size="14" font-weight="bold">Outside: static files only, no data</text>
+<polyline points="190,97 290,97" fill="none" stroke="#2a2119" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="240" y="92" font-size="12" text-anchor="middle" fill="#65584a">opened in</text>
+<polyline points="290,173 190,173" fill="none" stroke="#2a2119" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="240" y="168" font-size="12" text-anchor="middle" fill="#65584a">download</text>
+<polyline points="390,200 390,260" fill="none" stroke="#2a2119" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="346" y="238" font-size="12" text-anchor="middle" fill="#65584a">file, settings</text>
+<polyline points="460,260 460,200" fill="none" stroke="#2a2119" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="483" y="238" font-size="12" text-anchor="middle" fill="#65584a">report</text>
+<polyline points="415,320 415,366" fill="none" stroke="#2a2119" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="436" y="351" font-size="12" text-anchor="middle" fill="#65584a">runs</text>
+<polyline points="720,97 820,97" fill="none" stroke="#2a2119" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="770" y="92" font-size="12" text-anchor="middle" fill="#65584a">read</text>
+<polyline points="820,173 720,173" fill="none" stroke="#2a2119" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="770" y="168" font-size="12" text-anchor="middle" fill="#65584a">write</text>
+<polyline points="920,200 920,366" fill="none" stroke="#2a2119" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="940" y="291" font-size="12" text-anchor="middle" fill="#65584a">runs</text>
+<polyline points="720,393 820,393" fill="none" stroke="#2a2119" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="770" y="388" font-size="12" text-anchor="middle" fill="#65584a">calls</text>
+<polyline points="820,547 490,547" fill="none" stroke="#2a2119" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="655" y="542" font-size="12" text-anchor="middle" fill="#65584a">built site, on each push to main</text>
+<polyline points="300,520 300,200" fill="none" stroke="#2a2119" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="222" y="344" font-size="12" text-anchor="middle" fill="#65584a">page files, when it loads</text>
+<rect x="40" y="70" width="150" height="54" rx="8" fill="#f1e9da" stroke="#8a7b68"/>
+<text x="115" y="93" font-size="13" text-anchor="middle" font-weight="bold">File you open</text>
+<text x="115" y="111" font-size="13" text-anchor="middle">CSV, JSONL or .gz</text>
+<rect x="40" y="146" width="150" height="54" rx="8" fill="#f1e9da" stroke="#8a7b68"/>
+<text x="115" y="169" font-size="13" text-anchor="middle" font-weight="bold">Saved report</text>
+<text x="115" y="187" font-size="13" text-anchor="middle">Markdown or JSON</text>
+<rect x="290" y="70" width="200" height="130" rx="8" fill="#f3e0bd" stroke="#b87a24"/>
+<text x="390" y="122" font-size="13" text-anchor="middle" font-weight="bold">Page</text>
+<text x="390" y="140" font-size="13" text-anchor="middle">settings, tables, charts</text>
+<text x="390" y="158" font-size="13" text-anchor="middle">site/, src/web/app.ts</text>
+<rect x="340" y="260" width="150" height="60" rx="8" fill="#f3e0bd" stroke="#b87a24"/>
+<text x="415" y="286" font-size="13" text-anchor="middle" font-weight="bold">Background worker</text>
+<text x="415" y="304" font-size="13" text-anchor="middle">src/web/worker.ts</text>
+<rect x="340" y="366" width="150" height="54" rx="8" fill="#d9e6e6" stroke="#1f5a66"/>
+<text x="415" y="389" font-size="13" text-anchor="middle" font-weight="bold">Engine</text>
+<text x="415" y="407" font-size="13" text-anchor="middle">src/engine/</text>
+<rect x="570" y="70" width="150" height="54" rx="8" fill="#f1e9da" stroke="#8a7b68"/>
+<text x="645" y="93" font-size="13" text-anchor="middle" font-weight="bold">File or standard input</text>
+<text x="645" y="111" font-size="13" text-anchor="middle">CSV, JSONL or .gz</text>
+<rect x="570" y="146" width="150" height="54" rx="8" fill="#f1e9da" stroke="#8a7b68"/>
+<text x="645" y="169" font-size="13" text-anchor="middle" font-weight="bold">Report</text>
+<text x="645" y="187" font-size="13" text-anchor="middle">Markdown or JSON</text>
+<rect x="820" y="70" width="200" height="130" rx="8" fill="#f3e0bd" stroke="#b87a24"/>
+<text x="920" y="122" font-size="13" text-anchor="middle" font-weight="bold">Command line</text>
+<text x="920" y="140" font-size="13" text-anchor="middle">options in, report out</text>
+<text x="920" y="158" font-size="13" text-anchor="middle">src/cli/cli.ts</text>
+<rect x="570" y="366" width="150" height="54" rx="8" fill="#f1e9da" stroke="#8a7b68"/>
+<text x="645" y="389" font-size="13" text-anchor="middle" font-weight="bold">Your own code</text>
+<text x="645" y="407" font-size="13" text-anchor="middle">imports dist/engine.js</text>
+<rect x="820" y="366" width="200" height="54" rx="8" fill="#d9e6e6" stroke="#1f5a66"/>
+<text x="920" y="389" font-size="13" text-anchor="middle" font-weight="bold">Engine</text>
+<text x="920" y="407" font-size="13" text-anchor="middle">the same src/engine/</text>
+<rect x="290" y="520" width="200" height="54" rx="8" fill="#f4d6ca" stroke="#a3391c"/>
+<text x="390" y="543" font-size="13" text-anchor="middle" font-weight="bold">GitHub Pages</text>
+<text x="390" y="561" font-size="13" text-anchor="middle">serves the page and docs</text>
+<rect x="820" y="520" width="200" height="54" rx="8" fill="#f4d6ca" stroke="#a3391c"/>
+<text x="920" y="543" font-size="13" text-anchor="middle" font-weight="bold">GitHub Actions</text>
+<text x="920" y="561" font-size="13" text-anchor="middle">tests, then builds</text>
+</svg>
